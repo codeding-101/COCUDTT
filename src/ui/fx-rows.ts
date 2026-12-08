@@ -39,14 +39,39 @@ export function booksToRows(books: readonly FxBook[]): FxRow[] {
   return rows;
 }
 
+export function fxRowsIssues(rows: readonly FxRow[]): string[] {
+  const issues: string[] = [];
+  if (rows.some((r) => !r.from.trim() || !r.to.trim() || !r.rate.trim())) {
+    issues.push('汇率行尚未填写完整，请补齐币种与汇率后再保存或导出；原行仍保留在当前界面与草稿中');
+  }
+  const keys = rows
+    .filter((r) => r.from.trim() && r.to.trim())
+    .map((r) => JSON.stringify([r.type, r.date, r.valid_from ?? '', r.valid_to ?? '', r.from.trim().toUpperCase(), r.to.trim().toUpperCase()]));
+  if (new Set(keys).size !== keys.length) {
+    issues.push('汇率行存在同适用期重复币种对，请核对并删去多余行，避免静默覆盖其中一条汇率');
+  }
+  return issues;
+}
+
 export function rowsToBooks(rows: readonly FxRow[]): FxBook[] {
   const grouped = new Map<string, FxBook>();
+  const usedIds = new Set<string>();
+  const uniqueId = (base: string): string => {
+    let candidate = base;
+    let suffix = 2;
+    while (usedIds.has(candidate)) {
+      candidate = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(candidate);
+    return candidate;
+  };
   for (const row of rows) {
     if (row.from.trim() === '' || row.to.trim() === '' || row.rate.trim() === '') continue;
     const key = `${row.type}|${row.date}|${row.valid_from ?? ''}|${row.valid_to ?? ''}`;
     const book: FxBook =
       grouped.get(key) ?? {
-        id: `fx-${key.replace(/[^A-Za-z0-9]/g, '-')}`,
+        id: uniqueId(`fx-${key.replace(/[^A-Za-z0-9]/g, '-')}`),
         name: `${row.type} ${row.date}`,
         type: row.type,
         date: row.date,

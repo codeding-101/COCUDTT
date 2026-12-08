@@ -3,6 +3,8 @@ import type { CustomerQuote } from '../domain/customer-quote.js';
 import { CARRIAGE_MODE_LABELS, COST_CATEGORY_LABELS, TRADE_NODE_LABELS } from '../domain/enums.js';
 import { compare, type Comparison } from '../engine/compare.js';
 import type { AnalysisResult } from '../engine/analyze.js';
+import { computeTradeMetrics } from '../engine/trade-metrics.js';
+import { reviewIncotermCompliance } from '../engine/compliance-review.js';
 import { isIsoDate } from '../engine/tax/china-import.js';
 import { toScenario, toScenarios, toTrade, serializeProject, type ProjectFile } from './project-file.js';
 import { decimalCell as n, textCell as t, type WorkbookCell, type WorkbookSheet, type WorkbookSnapshot } from './xlsx-file.js';
@@ -37,7 +39,7 @@ export function customerWorkbook(quote:CustomerQuote,generatedAt=new Date().toIS
 }
 
 export function compareProject(project:ProjectFile):Comparison {
-  return compare({trade:toTrade(project),template:toScenario(project),scenarios:toScenarios(project),anchor:project.anchor,taxProfile:project.tax_profile,fxBooks:project.fx_books,...(project.export_date!==undefined?{today:project.export_date}:{})});
+  return compare({trade:toTrade(project),template:toScenario(project),scenarios:toScenarios(project),anchor:project.anchor,taxProfile:project.tax_profile,fxBooks:project.fx_books});
 }
 const currentResult=(comparison:Comparison,term:string):AnalysisResult|null=>comparison.columns.find(c=>c.incoterm===term)?.result??null;
 
@@ -50,11 +52,35 @@ export function internalWorkbook(project:ProjectFile,generatedAt=new Date().toIS
     pair('合同比较日期',project.evaluation_date??'未填写'),pair('进口申报日期',project.tax_profile.import.declarationDate??'未填写'),pair('格式/费用规则版本',`输入 ${project.schema_version}；费用规则 ${result?.rule_set.version??'见可计算方案'}`),pair('采购成本（输入原币）',String(project.goods.seller_goods_cost.amount).trim()===''?'未知':`${project.goods.seller_goods_cost.amount} ${project.goods.seller_goods_cost.currency}`),pair('当前方案状态',result?(result.decision.ready?'满足当前排名检查条件':'参考测算，仍有待办'):'当前方案无法计算，见方案对比及原因'),pair('金额与口径',PRECISION),pair('责任声明',DISCLAIMER)];
   const assumptions=calculationAssumptions(project,result,comparison,'COMPARISON',attachments);
   overview.splice(3,0,pair('计算假设摘要','内部复核；当前术语的方案对比记录，实际/模拟与当前录入报价分别核对。'),...assumptions.flatMap(s=>[pair(`摘要分组 · ${s.title}`,'以下为生成时记录'),...s.rows.map(r=>pair(r.label,r.value))]));
+  if (result) {
+    const metrics = computeTradeMetrics(result, project.goods.quantity, project.goods.unit);
+    const pctCell = (rate: Decimal | null): WorkbookCell => rate === null ? t('未知/不适用') : n(rate.times(100).toDecimalPlaces(2).toFixed());
+    const unitLabel = metrics.unit || '单位';
+    overview.push(
+      pair('摘要分组 · 财务比率与单位经济指标', `当前术语 ${result.incoterm} · 核算币种 ${base}`),
+      [t(`单位落地成本（含税，${base}/${unitLabel}）`), metric(metrics.unit_buyer_landed_with_tax)],
+      [t(`单位落地成本（抵扣后，${base}/${unitLabel}）`), metric(metrics.unit_buyer_landed_ex_deductible)],
+      [t(`单位卖方利润（${base}/${unitLabel}）`), metric(metrics.unit_seller_margin)],
+      [t('卖方毛利率（%）'), pctCell(metrics.gross_margin_rate)],
+      [t('成本加成率（%）'), pctCell(metrics.markup_rate)],
+      [t(`保本报价（不含退税，${base}）`), metric(metrics.breakeven_quote_ex_rebate)],
+      [t('综合进口税负率（%，÷完税价格）'), pctCell(metrics.effective_import_tax_rate)],
+      [t('买方实付税负占总支付比（%）'), pctCell(metrics.buyer_tax_share)],
+    );
+    const compliance = reviewIncotermCompliance({ trade: toTrade(project), scenario: toScenario(project), result, taxProfile: project.tax_profile });
+    overview.push(
+      pair('摘要分组 · Incoterms® 2020 义务与合规核查', `${compliance.profile.incoterm} · ${compliance.profile.english_name}（${compliance.profile.chinese_name}）`),
+      pair('集装箱适用性（ICC 2020）', compliance.profile.container_suitable ? '适用于集装箱及多式联运' : `不建议用于集装箱货，建议改用 ${compliance.profile.container_alternative}`),
+      ...compliance.advisories.map((a) => pair(`合规核查 · ${a.title}`, `[${a.clause}] ${a.detail} 建议：${a.recommendation}`)),
+    );
+  }
   const columns=comparison.columns.map(c=>{
     const scenario=project.term_scenarios?.[c.incoterm]?.quote;
     const ok=c.available&&c.feasible&&c.result!==null;
     const m=(value:Decimal|null)=>ok?metric(value):t('无法计算');
-    return [t(c.incoterm),t(!c.available?'不适用':!ok?'无法计算':c.decision_ready?'通过当前排名检查':'参考方案'),t(actual?'实际报价':'模拟测算'),t(scenario?.named_place??(actual?'未录入':project.quote.named_place??'')),t(actual?scenario?`${scenario.amount} ${scenario.currency}`:'缺实际报价':'模拟报价见核算金额'),m(c.quote_amount),m(c.seller.goods_cost),m(c.seller.cost_total),m(c.seller.margin),m(c.buyer.landed_cost_with_tax),m(c.buyer.deductible_vat),m(c.buyer.landed_cost_ex_deductible),m(c.import_tax_total),t(ok&&c.result?.rebate.applicable===false?'不适用中国出口退税':ok?'出口退税测算':'无法计算'),ok&&c.result?.rebate.applicable===false?t('不适用'):m(c.seller.rebate_total),t(base),t(c.transfer_point),t(c.unavailable_reason??c.infeasible_reason??c.decision_issues.join('\n'))];
+    const cMetrics=ok&&c.result?computeTradeMetrics(c.result,project.goods.quantity,project.goods.unit):null;
+    const pctCol=(rate:Decimal|null)=>!ok?t('无法计算'):rate===null?t('未知/不适用'):n(rate.times(100).toDecimalPlaces(2).toFixed());
+    return [t(c.incoterm),t(!c.available?'不适用':!ok?'无法计算':c.decision_ready?'通过当前排名检查':'参考方案'),t(actual?'实际报价':'模拟测算'),t(scenario?.named_place??(actual?'未录入':project.quote.named_place??'')),t(actual?scenario?`${scenario.amount} ${scenario.currency}`:'缺实际报价':'模拟报价见核算金额'),m(c.quote_amount),m(c.seller.goods_cost),m(c.seller.cost_total),m(c.seller.margin),m(c.buyer.landed_cost_with_tax),m(c.buyer.deductible_vat),m(c.buyer.landed_cost_ex_deductible),m(c.import_tax_total),t(ok&&c.result?.rebate.applicable===false?'不适用中国出口退税':ok?'出口退税测算':'无法计算'),ok&&c.result?.rebate.applicable===false?t('不适用'):m(c.seller.rebate_total),t(base),t(c.transfer_point),t(c.unavailable_reason??c.infeasible_reason??c.decision_issues.join('\n')),pctCol(cMetrics?.gross_margin_rate??null),m(cMetrics?.unit_buyer_landed_with_tax??null),m(cMetrics?.unit_buyer_landed_ex_deductible??null),pctCol(cMetrics?.effective_import_tax_rate??null)];
   });
   const fees:WorkbookCell[][]=[],calculations:WorkbookCell[][]=[],sources:WorkbookCell[][]=[];
   for(const column of comparison.columns){
@@ -79,5 +105,5 @@ export function internalWorkbook(project:ProjectFile,generatedAt=new Date().toIS
   const snapshot=serializeProject(project),snapshotRows:WorkbookCell[][]=[];
   // Explicit internal-only input archive; bounded chunks stay within native cell limits.
   const points=Array.from(snapshot);for(let i=0;i<points.length;i+=240)snapshotRows.push([t(String(i/240+1)),t(points.slice(i,i+240).join(''))]);
-  return {audience:'INTERNAL',title:project.name,generatedAt,sheets:[sheet('交易口径',['项目','内部内容'],[26,86],overview),sheet('方案对比',['术语','状态','报价性质','指定地点','输入原币报价','核算报价','采购成本','卖方费用（不含采购）','卖方利润','买方总支付','可抵扣进口VAT','抵扣后成本','进口税款总额（双方）','退税适用','出口退税测算','核算币种','风险转移点','原因/待办'],[12,24,16,26,26,20,20,26,20,20,20,20,26,28,22,12,36,70],columns),sheet('费用明细',['术语','费用ID','费用名称','类别','节点','原币金额','原币','核算金额','核算币种','费用归属','计入卖方','计入买方','排除原因','报价内含','归属依据','内部备注'],[12,26,26,24,26,20,12,20,12,24,14,14,34,14,60,60],fees,2),sheet('税费与公式',['术语','分组/费用','步骤','公式/组成类型','代入值/组成ID','引擎结果','结果单位/口径','说明'],[12,26,30,50,70,24,26,60],calculations,2),sheet('来源与待办',['术语','记录类型','项目/代码','状态/阶段','依据与待办'],[12,20,30,38,90],sources,2),sheet('输入快照',['片段序号','完整项目JSON（按序拼接，供内部复核）'],[16,100],snapshotRows)]};
+  return {audience:'INTERNAL',title:project.name,generatedAt,sheets:[sheet('交易口径',['项目','内部内容'],[26,86],overview),sheet('方案对比',['术语','状态','报价性质','指定地点','输入原币报价','核算报价','采购成本','卖方费用（不含采购）','卖方利润','买方总支付','可抵扣进口VAT','抵扣后成本','进口税款总额（双方）','退税适用','出口退税测算','核算币种','风险转移点','原因/待办','卖方毛利率(%)','单位落地成本（含税）','单位落地成本（抵扣后）','综合进口税负率(%)'],[12,24,16,26,26,20,20,26,20,20,20,20,26,28,22,12,36,70,18,22,22,20],columns),sheet('费用明细',['术语','费用ID','费用名称','类别','节点','原币金额','原币','核算金额','核算币种','费用归属','计入卖方','计入买方','排除原因','报价内含','归属依据','内部备注'],[12,26,26,24,26,20,12,20,12,24,14,14,34,14,60,60],fees,2),sheet('税费与公式',['术语','分组/费用','步骤','公式/组成类型','代入值/组成ID','引擎结果','结果单位/口径','说明'],[12,26,30,50,70,24,26,60],calculations,2),sheet('来源与待办',['术语','记录类型','项目/代码','状态/阶段','依据与待办'],[12,20,30,38,90],sources,2),sheet('输入快照',['片段序号','完整项目JSON（按序拼接，供内部复核）'],[16,100],snapshotRows)]};
 }

@@ -532,7 +532,11 @@ export function conditionalSensitivity(input: CompareInput, scenario: Scenario):
   };
 
   const baseline = runWith({});
-  const pending = baseline.items.filter((enriched) => enriched.needs_confirmation && enriched.exclusion !== null);
+  const pending = baseline.items.filter(
+    (enriched) =>
+      enriched.needs_confirmation &&
+      (enriched.exclusion === 'CONDITIONAL_UNRESOLVED' || enriched.exclusion === 'SHARED_NOT_SPLIT'),
+  );
 
   return pending.map((enriched) => {
     const asSeller = runWith({ [enriched.item.cost_id]: true });

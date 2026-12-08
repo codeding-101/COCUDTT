@@ -11,7 +11,6 @@ import {
   type ProjectFile,
 } from '../data/project-file.js';
 import { chinaImportSampleProjectFile, newChinaImportProjectFile, sampleProjectFile } from '../data/sample-project.js';
-import { validateDraftFxRows } from '../data/project-validation.js';
 import { projectJsonSchema } from '../data/project-validation.js';
 import { projectTemplateText, PROJECT_TEMPLATES, importedTemplateNote } from '../data/project-templates.js';
 import { renderProjectTemplatePanel } from './project-templates.js';
@@ -25,7 +24,7 @@ import { newFundingAssumption, newFundingPrincipalEvent, newFundingRateEvent } f
 import { emptyEvidence, evidenceKey, fxEvidenceValues, hsEvidenceValues, invalidateEvidence, taxEvidenceValues, type SourceEvidence } from '../domain/source-evidence.js';
 import { eligibilityValues, emptyEligibility, emptyRoute } from '../domain/import-context.js';
 import type { BaseRef, CostItem } from '../domain/cost-item.js';
-import { INCOTERMS, type Incoterm } from '../domain/enums.js';
+import { INCOTERMS, isIncotermAvailable, type Incoterm } from '../domain/enums.js';
 import type { DutyType, HsRateTable } from '../domain/hs-rate.js';
 import type {
   CostCategory,
@@ -43,11 +42,12 @@ import { emptyInsurancePlan, emptyTransportPlan, insuranceEvidenceValues, transp
 import type { ContainerCharge } from '../domain/logistics.js';
 import { analyze, type AnalysisResult } from '../engine/analyze.js';
 import { compare, scenarioWithDerivedInclusions, type Comparison } from '../engine/compare.js';
+import { reviewIncotermCompliance } from '../engine/compliance-review.js';
 import { isEngineError } from '../engine/errors.js';
-import { booksToRows, rowsToBooks, type FxRow } from './fx-rows.js';
+import { booksToRows, fxRowsIssues, rowsToBooks, type FxRow } from './fx-rows.js';
 import { escapeHtml } from './format.js';
 import { nextCostId, renderFormsRow, renderAdvancedTradeFields, renderFxPanel, renderHsPanel, renderImportTaxPanel, renderItemsPanel, type ItemEnrichment } from './views-input.js';
-import { loadWorkspaceMode, saveWorkspaceMode, renderModeSwitch, renderQuickStart, renderCalculationStatus, renderWorkspaceSummary, workspaceIssues, focusWorkspaceIssue, workspaceIssueElement, revealWorkspaceElement, type WorkspaceMode, type WorkspaceResult } from './workspace.js';
+import { buildInternalSummaryText, loadWorkspaceMode, saveWorkspaceMode, renderModeSwitch, renderQuickStart, renderWorkspaceNav, renderCalculationStatus, renderWorkspaceSummary, suggestCleanNumeric, workspaceIssues, focusWorkspaceIssue, workspaceIssueElement, revealWorkspaceElement, type ReplaceMode, type WorkspaceMode, type WorkspaceResult } from './workspace.js';
 import { RECENT_PROJECTS_KEY } from '../data/recent-projects.js';
 import { RecentProjectsController } from './recent-projects-controller.js';
 import { renderRecentProjects, renderRecentProjectsBody } from './recent-projects.js';
@@ -82,11 +82,9 @@ import {transportCostLinkEvidenceValues,transportOverlapEvidenceValues,type Tran
 import {renderTransportLinkControls} from './transport-cost-links.js';
 import {transportProjectSchema} from '../data/transport-project-schema.js';
 import { renderFundingExamplePanel, fundingExampleResource } from './funding-example.js';
-import {ContainerBillController,BILL_STORAGE_KEY} from './container-bill-controller.js';
+import {ContainerBillController} from './container-bill-controller.js';
 import {renderContainerBillPanel} from './container-bill.js';
-import {ContainerCostPairController,PAIR_STORAGE_KEY} from './container-cost-pair-controller.js';
-import {REVIEW_EDITOR_STORAGE_KEY} from '../data/container-review-editor.js';
-import {COST_EDITOR_STORAGE_KEY} from '../data/container-cost-editor.js';
+import {ContainerCostPairController} from './container-cost-pair-controller.js';
 import {renderContainerCostPairPanel} from './container-cost-pair.js';
 import type {ContainerCostPair} from '../domain/container-cost-pair.js';
 import {serializeContainerBillDraft} from '../data/container-bill-file.js';
@@ -96,15 +94,24 @@ import {FEE_TAX_ATTACHMENT_STORAGE_KEYS} from './fee-tax-attachment-controller.j
 import {FeePrecisionSelectionWorkspace} from './fee-precision-selection-workspace.js';
 import {FEE_PRECISION_SELECTION_STORAGE_KEYS} from './fee-precision-selection-controller.js';
 import {FeeEnvelopeWorkspace} from './fee-envelope-workspace.js';
-import {createFeeEnvelopeBrowserStorage} from './fee-envelope-storage.js';
 import {FEE_ENVELOPE_STORAGE_KEY} from './fee-envelope-controller.js';
+import {createFeeEnvelopeBrowserStorage} from './fee-envelope-storage.js';
 import type {FeeEnvelopeSources} from '../domain/fee-envelope.js';
 import type {RuntimeFeeWorkbenchCapture} from './fee-workbench-preview.js';
 import {captureFeeSemanticBudget} from './fee-workbench-semantic-capture.js';
 import {observeFeeSourcePending,observeFeeSourceStorage} from './fee-workbench-source-readers.js';
 import {RuntimeFeeWorkbenchCandidatePreparer} from './fee-workbench-candidate.js';
-
-const DRAFT_KEY = 'trade-cost-engine:draft-v1';
+import { downloadBlob, downloadText, safeFileName, saveBlobOrDownload, saveTextOrDownload, writeBillFile, writeFeeTaxFile, type SaveFilePickerWindow } from './file-io.js';
+import { buildRecoverySnapshotText, loadDraft, readStorageRecord, safeReadStorage, saveDraft } from './app-draft.js';
+import { newNegotiationState, renderNegotiationPanel, type NegotiationState, type TwoWayMetric, type TwoWayPreset } from './negotiation-panel.js';
+import { newMultiSkuState, renderMultiSkuPanel, type MultiSkuState } from './multi-sku-panel.js';
+import { newVarianceState, renderVariancePanel, type VarianceState } from './variance-panel.js';
+import { findEditableInsuranceItem, renderInsurancePanel, seedInsuranceStateFromProject, type InsurancePanelState } from './insurance-panel.js';
+import { renderCaseLibraryPanel } from './case-library-panel.js';
+import { WorkbenchHistoryStack } from './history-stack.js';
+import { calculateMarineInsurance, type InsuranceClauseLevel } from '../engine/insurance-calc.js';
+import { findTradeCaseStudy } from '../data/trade-case-library.js';
+import type { AllocationBasis } from '../engine/multi-sku.js';
 
 interface AppState {
   project: ProjectFile;
@@ -120,11 +127,6 @@ interface AppState {
   dirty: boolean;
 }
 
-interface DraftPayload {
-  project: ProjectFile;
-  fxRows: FxRow[];
-  pair_fx_row_key?:string;
-}
 const workbenchState = new WorkbenchStateOwner();
 const workflow = {
   pairFxLease: (null as {row_key:string;books:ProjectFile['fx_books']}|null),
@@ -167,45 +169,37 @@ workbenchState.bind(workflow, 'workflow');
 /** 折叠的面板；跨渲染保留 */
 const collapsedSections = new Set<string>();
 const expandedEvidenceSections = new Set<string>();
+/** 仅用于快速开始与案例库防误替换的内联确认提示；不改变任何业务状态或工作台捕获结构。 */
+const uiPrompt: { pendingReplace: ReplaceMode | null; pendingCaseId: string | null } = {
+  pendingReplace: null,
+  pendingCaseId: null,
+};
+/** 中期扩展工作区（谈判底牌、多品目分摊、实付对账复盘、保费核对与撤销历史）的独立内存态；不写入主项目 JSON 或客户导出。 */
+const midTermPanels: {
+  negotiation: NegotiationState;
+  multiSku: MultiSkuState;
+  multiSkuTouched: boolean;
+  variance: VarianceState;
+  insurance: InsurancePanelState;
+  history: WorkbenchHistoryStack;
+  baselineSnapshot: { project: ProjectFile; fxRows: FxRow[] } | null;
+} = {
+  negotiation: newNegotiationState(),
+  multiSku: newMultiSkuState(),
+  multiSkuTouched: false,
+  variance: newVarianceState(),
+  insurance: seedInsuranceStateFromProject(),
+  history: new WorkbenchHistoryStack(30),
+  baselineSnapshot: null,
+};
 
-interface DraftLoad {
-  payload: DraftPayload | null;
-  /** 草稿存在但读不出来时的说明；有值就必须告诉用户 */
-  failure: string | null;
-}
-
-/**
- * 读取草稿。两种失败要分清：
- * - 浏览器禁用了本地存储 → 草稿功能不可用，与用户数据无关，静默跳过
- * - 草稿存在但解析失败 → 用户的未保存内容丢了，必须明说，不能装作无事发生
- */
-function loadDraft(): DraftLoad {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(DRAFT_KEY);
-  } catch {
-    return { payload: null, failure: null };
-  }
-  if (raw === null) return { payload: null, failure: null };
-
-  try {
-    const parsed = JSON.parse(raw) as DraftPayload;
-    validateDraftFxRows(parsed.fxRows);
-    if(parsed.pair_fx_row_key!==undefined&&typeof parsed.pair_fx_row_key!=='string')throw Error('paired FX draft');
-    return { payload: { project: parseProject(JSON.stringify(parsed.project)), fxRows: parsed.fxRows,...(parsed.pair_fx_row_key===undefined?{}:{pair_fx_row_key:parsed.pair_fx_row_key}) }, failure: null };
-  } catch (error) {
-    const detail = isEngineError(error) ? `（${error.code}）` : '';
-    return { payload: null, failure: `上次的草稿无法读取${detail}，已载入示例数据；原草稿暂未覆盖，请先备份浏览器本地存储。继续编辑或打开其他项目将更新草稿` };
-  }
-}
-
-function saveDraft(project: ProjectFile, fxRows: readonly FxRow[]): boolean {
-  try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ project, fxRows,...(workflow.pairFxLease?.row_key===JSON.stringify(fxRows)?{pair_fx_row_key:workflow.pairFxLease.row_key}:{}) }));
-    return true;
-  } catch {
-    return false;
-  }
+function resetHistoryBaseline(): void {
+  midTermPanels.history.clear();
+  midTermPanels.baselineSnapshot = {
+    project: structuredClone(state.project),
+    fxRows: structuredClone(state.fxRows),
+  };
+  midTermPanels.insurance = seedInsuranceStateFromProject(state.project);
 }
 
 const quickCosts=new QuickCostsController();
@@ -298,15 +292,11 @@ function currentEnvelopeSources():FeeEnvelopeSources|null{
  if(tax.editor||tax.mutation_busy||precision.editor||precision.mutation_busy||containerPair.pair&&containerPair.liveIssues().length)return null;
  return{project_json:serializeProject(currentProject()),bill_json:serializeContainerBillDraft(containerBill.draft),pair_json:containerPair.pair?serializeContainerCostPair(containerPair.pair):null,attachment_json:tax.attachment?JSON.stringify(tax.attachment,null,2)+'\n':null,precision_json:precision.selection?JSON.stringify(precision.selection,null,2)+'\n':null};
 }
-async function writeFeeTaxFile(name:string,data:string|Uint8Array<ArrayBuffer>,mime:string):Promise<'SAVED'|'DOWNLOAD_STARTED'>{
- const blob=new Blob([data],{type:mime}),picker=(window as SaveFilePickerWindow).showSaveFilePicker;
- if(picker){const extension='.'+name.split('.').pop()!;const handle=await picker.call(window,{suggestedName:name,types:[{description:'内部成分附件与恢复资料',accept:{[mime]:[extension]}}]});const writable=await handle.createWritable();await writable.write(blob);await writable.close();return 'SAVED';}
- const url=URL.createObjectURL(blob);try{const anchor=document.createElement('a');anchor.href=url;anchor.download=name;anchor.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}return 'DOWNLOAD_STARTED';
-}
 function installPair(pair:ContainerCostPair):void {
  // Prepare every potentially failing conversion before replacing either in-memory half.
  const project=structuredClone(pair.project),bill=structuredClone(pair.bill),fxRows=booksToRows(project.fx_books),billText=serializeContainerBillDraft(bill),row_key=JSON.stringify(fxRows);
  const controls=newSensitivityControls(),publicFields=emptyCustomerQuoteFields();
+ uiPrompt.pendingReplace=null;
  workflow.projectReadEpoch++;workflow.settlementEpoch++;workflow.recoveryReviewEpoch++;
  state.project=project;state.fxRows=fxRows;workflow.pairFxLease={row_key,books:project.fx_books};
   workflow.workspaceNote='当前来自完整配对文件；账单与核对记录不自动应用为项目费用。';
@@ -314,12 +304,6 @@ function installPair(pair:ContainerCostPair):void {
  workflow.settlementPlan=null;workflow.sensitivityControls=controls;workflow.customerFields=publicFields;workflow.customerView='full';workflow.customerReviewed=false;workflow.customerPreview=null;
  state.result=null;state.comparison=null;state.fileEvidence=unknownFileEvidence();state.fileName=null;state.savedAt=null;state.dirty=true;
  expandedEvidenceSections.add('container-cost-pair');expandedEvidenceSections.add('container-bill');
-}
-async function writeBillFile(name:string,text:string,mime:string):Promise<'SAVED'|'DOWNLOAD_STARTED'> {
- const picker=(window as SaveFilePickerWindow).showSaveFilePicker;
- if(!picker){downloadText(name,text);return 'DOWNLOAD_STARTED';}
- const handle=await picker.call(window,{suggestedName:name,types:[{description:name==='COCUDTT-recent-projects-internal.json'?'内部最近项目缓存原文':name.endsWith('container-cost-pair.json')?'项目账单配对文件':'独立账单文件',accept:{[mime]:['.json']}}]});
- const writable=await handle.createWritable();await writable.write(text);await writable.close();return 'SAVED';
 }
 
 const recentProjects = new RecentProjectsController({
@@ -370,41 +354,43 @@ function retryInterface(): void {
 }
 function backupRecovery(): void {
   if (!workflow.recoveryStage) return;
-  let draft: string | null = null;
-  let billDraftText:string|null=null;
-  let pairDraftText:string|null=null;
-  let editorDraftText:string|null=null;
-  let reviewDraftText:string|null=null;
-  const feeTaxRaw:Record<string,string|null>={};
-  const feePrecisionRaw:Record<string,string|null>={};
-  let feeEnvelopeRaw:string|null=null;
-  try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* Memory backup remains available. */ }
-  try{billDraftText=localStorage.getItem(BILL_STORAGE_KEY);}catch{/* Raw memory bill remains available. */}
-  try{pairDraftText=localStorage.getItem(PAIR_STORAGE_KEY);}catch{/* Raw pair remains in memory. */}
-  try{editorDraftText=localStorage.getItem(COST_EDITOR_STORAGE_KEY);}catch{/* Raw editor remains in memory. */}
-  try{reviewDraftText=localStorage.getItem(REVIEW_EDITOR_STORAGE_KEY);}catch{/* Raw review editor remains in memory. */}
-  for(const [slot,key] of Object.entries(FEE_TAX_ATTACHMENT_STORAGE_KEYS)){try{feeTaxRaw[slot]=localStorage.getItem(key);}catch{/* In-memory attachment remains available. */}}
-  for(const [slot,key] of Object.entries(FEE_PRECISION_SELECTION_STORAGE_KEYS)){try{feePrecisionRaw[slot]=localStorage.getItem(key);}catch{/* In-memory precision file remains available. */}}
-  try{feeEnvelopeRaw=localStorage.getItem(FEE_ENVELOPE_STORAGE_KEY);}catch{/* Independent envelope memory remains available. */}
   try {
-    // Raw inputs, including uncommitted FX rows, without running any calculation/validator.
-    const text = JSON.stringify({kind:'INTERNAL_RECOVERY_SNAPSHOT',version:'1.0',stage:workflow.recoveryStage,
+    const taxState = feeTaxWorkspace.controller.state();
+    const precisionState = feePrecisionWorkspace.controller.state();
+    const envelopeState = feeEnvelopeWorkspace.controller.state();
+    const feeTaxRaw = readStorageRecord(FEE_TAX_ATTACHMENT_STORAGE_KEYS);
+    const feePrecisionRaw = readStorageRecord(FEE_PRECISION_SELECTION_STORAGE_KEYS);
+    const feeEnvelopeRaw = safeReadStorage(FEE_ENVELOPE_STORAGE_KEY);
+    const extraSections: Record<string, unknown> = {
+      ...(taxState.attachment || taxState.editor || Object.values(feeTaxRaw).some((v) => v && v !== 'null')
+        ? { fee_tax_attachment_memory: taxState.attachment, fee_tax_attachment_editor: taxState.editor, fee_tax_attachment_raw: feeTaxRaw }
+        : {}),
+      ...(precisionState.selection || precisionState.editor || Object.values(feePrecisionRaw).some((v) => v && v !== 'null')
+        ? { fee_precision_selection_memory: precisionState.selection, fee_precision_selection_editor: precisionState.editor, fee_precision_selection_raw: feePrecisionRaw }
+        : {}),
+      ...(envelopeState.current || envelopeState.incoming_raw || feeEnvelopeRaw !== null
+        ? { fee_envelope_memory: envelopeState, fee_envelope_raw: feeEnvelopeRaw }
+        : {}),
+    };
+    const text = buildRecoverySnapshotText({
+      stage: workflow.recoveryStage,
       workbench_state_owner:workbenchState.status(),
-      project:workflow.stateInitialized ? state.project : null,fx_rows:workflow.stateInitialized ? state.fxRows : null,
-      settlement_plan:workflow.settlementPlan,sensitivity:workflow.sensitivityControls,customer_fields:workflow.customerFields,
-      browser_draft_text:draft,container_bill:containerBill.draft,container_bill_draft_text:billDraftText,container_cost_pair:containerPair.pair,container_cost_pair_draft_text:pairDraftText,
-      ...(containerPair.editor?{container_cost_editor:containerPair.editor}:{}),
-      ...(containerPair.reviewEditor?{container_review_editor:containerPair.reviewEditor}:{}),
-      ...(reviewDraftText&&reviewDraftText!=='null'?{container_review_editor_draft_text:reviewDraftText}:{}),
-      ...(containerPair.copyCandidate?{container_business_copy:containerPair.copyCandidate.pair}:{}),
-      ...(feeTaxWorkspace.controller.state().attachment||feeTaxWorkspace.controller.state().editor||Object.values(feeTaxRaw).some(v=>v&&v!=='null')?{fee_tax_attachment_memory:feeTaxWorkspace.controller.state().attachment,fee_tax_attachment_editor:feeTaxWorkspace.controller.state().editor,fee_tax_attachment_raw:feeTaxRaw}:{}),
-      ...(feePrecisionWorkspace.controller.state().selection||feePrecisionWorkspace.controller.state().editor||Object.values(feePrecisionRaw).some(v=>v&&v!=='null')?{fee_precision_selection_memory:feePrecisionWorkspace.controller.state().selection,fee_precision_selection_editor:feePrecisionWorkspace.controller.state().editor,fee_precision_selection_raw:feePrecisionRaw}:{}),
-      ...(feeEnvelopeWorkspace.controller.state().current||feeEnvelopeWorkspace.controller.state().incoming_raw||feeEnvelopeRaw!==null?{fee_envelope_memory:feeEnvelopeWorkspace.controller.state(),fee_envelope_raw:feeEnvelopeRaw}:{}),
-      ...(editorDraftText&&editorDraftText!=='null'?{container_cost_editor_draft_text:editorDraftText}:{})},null,2) + '\n';
-    downloadText('internal-recovery-snapshot.json',text);
-    showRecoveryView(workflow.recoveryStage,recoveryActions(),'已发起内部恢复备份下载，请确认文件已保存；原项目与草稿未改写');
+      project: workflow.stateInitialized ? state.project : null,
+      fx_rows: workflow.stateInitialized ? state.fxRows : null,
+      settlement_plan: workflow.settlementPlan,
+      sensitivity: workflow.sensitivityControls,
+      customer_fields: workflow.customerFields,
+      container_bill: containerBill.draft,
+      container_cost_pair: containerPair.pair,
+      container_cost_editor: containerPair.editor,
+      container_review_editor: containerPair.reviewEditor,
+      container_business_copy: containerPair.copyCandidate?.pair,
+      extraSections,
+    });
+    downloadText('internal-recovery-snapshot.json', text);
+    showRecoveryView(workflow.recoveryStage, recoveryActions(), '已发起内部恢复备份下载，请确认文件已保存；原项目与草稿未改写');
   } catch {
-    showRecoveryView(workflow.recoveryStage,recoveryActions(),'恢复备份下载失败，当前内存输入仍保留；请不要刷新，检查浏览器下载权限后重试');
+    showRecoveryView(workflow.recoveryStage, recoveryActions(), '恢复备份下载失败，当前内存输入仍保留；请不要刷新，检查浏览器下载权限后重试');
   }
 }
 
@@ -530,7 +516,6 @@ function recompute(persistDraft = true): void {
       scenario,
       taxProfile: project.tax_profile,
       fxBooks: project.fx_books,
-      ...(project.export_date !== undefined ? { today: project.export_date } : {}),
     });
     state.comparison = compare({
       trade,
@@ -539,7 +524,6 @@ function recompute(persistDraft = true): void {
       anchor: project.anchor,
       taxProfile: project.tax_profile,
       fxBooks: project.fx_books,
-      ...(project.export_date !== undefined ? { today: project.export_date } : {}),
     });
     state.error = null;
     const errors = state.result.warnings.filter((warning) => warning.level === 'ERROR').length;
@@ -559,14 +543,13 @@ function recompute(persistDraft = true): void {
       try {
         state.comparison = compare({ trade: toTrade(project), template: toScenario(project), anchor: project.anchor,
           scenarios: toScenarios(project),
-          taxProfile: project.tax_profile, fxBooks: project.fx_books,
-          ...(project.export_date !== undefined ? { today: project.export_date } : {}) });
+          taxProfile: project.tax_profile, fxBooks: project.fx_books });
       } catch { /* 公共输入不完整时仍显示错误，不沿用旧结果。 */ }
     }
     state.status = `输入不足以完成计算：${failure.hint}`;
     state.statusLevel = 'error';
   }
-  if (persistDraft) workflow.draftStorageUnavailable = !saveDraft(state.project, state.fxRows);
+  if (persistDraft) workflow.draftStorageUnavailable = !saveDraft(state.project, state.fxRows, workflow.pairFxLease?.row_key);
   workflow.calculatedAt = new Date().toLocaleTimeString('zh-CN',{hour12:false});
   recomputeSensitivity();
   recomputeCustomerPreview();
@@ -1122,35 +1105,19 @@ function addHsEntry(): void {
   });
 }
 
-function downloadText(fileName: string, text: string, mime = 'application/json'): void {
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-/** 去掉在 Windows 上非法的文件名字符，避免建议文件名被浏览器截断 */
-function safeFileName(name: string, extension = 'json'): string {
-  const cleaned = name.replace(/[\\/:*?"<>|]/g, '-').trim();
-  return `${cleaned === '' ? 'trade-cost' : cleaned}.${extension}`;
-}
-
-interface SaveFilePickerWindow extends Window {
-  showSaveFilePicker?: (options: {
-    suggestedName?: string;
-    types?: { description: string; accept: Record<string, string[]> }[];
-  }) => Promise<{
-    name: string;
-    createWritable: () => Promise<{ write: (data: string | Blob) => Promise<void>; close: () => Promise<void> }>;
-  }>;
-}
-
 async function saveProject(): Promise<void> {
   if(workflow.projectSaveBusy)return;workflow.projectSaveBusy=true;
   try {
+  const fxIssues = workflow.pairFxLease?.row_key === JSON.stringify(state.fxRows) ? [] : fxRowsIssues(state.fxRows);
+  if (fxIssues.length > 0) {
+    state.status = `保存已暂停，当前改动尚未写入项目文件：${fxIssues[0]!}`;
+    state.statusLevel = 'error';
+    expandedEvidenceSections.add('advanced-settings');
+    collapsedSections.delete('advanced-settings');
+    collapsedSections.delete('fx');
+    render();
+    return;
+  }
   let text: string, suggested: string;
   const saveEpoch=workflow.projectReadEpoch;
   let saveKey:string;
@@ -1163,28 +1130,12 @@ async function saveProject(): Promise<void> {
     state.status = `保存失败，当前改动尚未写入项目文件：${failure.message}；${failure.hint}`;
     state.statusLevel = 'error'; render(); return;
   }
-  const picker = (window as SaveFilePickerWindow).showSaveFilePicker;
-  if (picker !== undefined) {
-    try {
-      const handle = await picker.call(window, {
-        suggestedName: suggested,
-        types: [{ description: '项目文件', accept: { 'application/json': ['.json'] } }],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(text);
-      await writable.close();
-      if(saveEpoch!==workflow.projectReadEpoch||saveKey!==JSON.stringify({project:currentProject(),fxRows:state.fxRows})){
-        state.status='已保存点击时的项目快照；当前资料已变更，本次保存未改变当前文件与保存状态。';state.statusLevel='warn';render();return;
-      }
-      state.fileEvidence=savedFileEvidence(text,handle.name);
-      state.fileName = handle.name;
-      state.savedAt = new Date().toLocaleTimeString();
-      state.dirty = false;
-      state.status = `已保存到 ${handle.name}`;
-      state.statusLevel = 'info';
-      render();
-      return;
-    } catch (error) {
+  const hasPicker = (window as SaveFilePickerWindow).showSaveFilePicker !== undefined;
+  let outcome: { status: 'SAVED' | 'DOWNLOAD_STARTED'; fileName: string };
+  try {
+    outcome = await saveTextOrDownload({ suggestedName: suggested, text, mime: 'application/json', description: '项目文件', extension: '.json' });
+  } catch (error) {
+    if (hasPicker) {
       if (error instanceof Error && error.name === 'AbortError') {
         state.status = '已取消保存，当前改动尚未写入项目文件';
         state.statusLevel = 'warn';
@@ -1192,19 +1143,29 @@ async function saveProject(): Promise<void> {
         state.status = '保存失败，当前改动尚未写入项目文件；请检查保存权限或存储空间后重试';
         state.statusLevel = 'error';
       }
-      render();
-      return;
+    } else {
+      state.status = `下载项目文件失败：${String(error)}`;
+      state.statusLevel = 'error';
     }
-  }
-  try {
-    downloadText(suggested, text);
-  } catch (error) {
-    state.status = `下载项目文件失败：${String(error)}`;
-    state.statusLevel = 'error';
     render();
     return;
   }
-  if(saveEpoch!==workflow.projectReadEpoch||saveKey!==JSON.stringify({project:currentProject(),fxRows:state.fxRows})){
+  const changed = saveEpoch!==workflow.projectReadEpoch||saveKey!==JSON.stringify({project:currentProject(),fxRows:state.fxRows});
+  if (outcome.status === 'SAVED') {
+    if (changed) {
+      state.status='已保存点击时的项目快照；当前资料已变更，本次保存未改变当前文件与保存状态。';state.statusLevel='warn';render();return;
+    }
+    state.fileEvidence=savedFileEvidence(text,outcome.fileName);
+    state.fileName = outcome.fileName;
+    state.savedAt = new Date().toLocaleTimeString();
+    state.dirty = false;
+    uiPrompt.pendingReplace = null;
+    state.status = `已保存到 ${outcome.fileName}`;
+    state.statusLevel = 'info';
+    render();
+    return;
+  }
+  if (changed) {
     state.status='已发起点击时项目快照下载；当前资料的文件与保存状态保持。';state.statusLevel='warn';render();return;
   }
   state.status = '已发起项目文件下载，请确认落盘；原文件与待保存状态保留';
@@ -1238,9 +1199,8 @@ async function exportProjectResource(templateId?:string,schemaKind?:string,examp
       name=schemaKind==='transport'?'project-0.9.schema.json':schemaKind==='legacy'?'project-import-0.1-0.8.schema.json':'project-0.8.schema.json';
     }else throw Error('请选择有效的模板或结构文件');
     workflow.projectResourceBusy=true;render();
-    const picker=(window as SaveFilePickerWindow).showSaveFilePicker;
-    if(picker){const handle=await picker.call(window,{suggestedName:name,types:[{description:label,accept:{[mime]:[mime==='text/html'?'.html':'.json']}}]});const writable=await handle.createWritable();await writable.write(text);await writable.close();state.status=`已导出${label} ${handle.name}；当前项目未替换，项目文件仍需单独保存`;}
-    else{downloadText(name,text,mime);state.status=`已发起${label}下载；当前项目未替换，请确认文件已保存`;}
+    const outcome=await saveTextOrDownload({suggestedName:name,text,mime,description:label,extension:mime==='text/html'?'.html':'.json'});
+    state.status=outcome.status==='SAVED'?`已导出${label} ${outcome.fileName}；当前项目未替换，项目文件仍需单独保存`:`已发起${label}下载；当前项目未替换，请确认文件已保存`;
     state.statusLevel='warn';
   }catch(error){if(error instanceof Error&&error.name==='AbortError'){state.status=`已取消${label}导出，当前项目未改变`;state.statusLevel='warn';}else{state.status=`${label}导出失败：${exampleKind!==undefined?'文件未写入，请核对案例类型及保存权限':error instanceof Error?error.message:'文件未写入'}`;state.statusLevel='error';}}
   finally{workflow.projectResourceBusy=false;render();}
@@ -1249,17 +1209,25 @@ async function exportProjectResource(templateId?:string,schemaKind?:string,examp
 async function exportReport(): Promise<void> {
   try {
     const project = currentProject();
-    const html = createProjectReport(project, undefined, workflow.sensitivityControls.enabled ? workflow.sensitivityControls : undefined, workflow.settlementPlan ?? undefined,containerBill.draft??undefined,containerPair.pair??undefined);
+    const html = createProjectReport(
+      project,
+      undefined,
+      workflow.sensitivityControls.enabled ? workflow.sensitivityControls : undefined,
+      workflow.settlementPlan ?? undefined,
+      containerBill.draft ?? undefined,
+      containerPair.pair ?? undefined,
+      {
+        negotiation: midTermPanels.negotiation,
+        multiSku: midTermPanels.multiSku,
+        multiSkuTouched: midTermPanels.multiSkuTouched,
+        variance: midTermPanels.variance,
+      },
+    );
     const name = safeFileName(`${project.name || 'trade-cost'}-内部测算报告`, 'html');
-    const picker = (window as SaveFilePickerWindow).showSaveFilePicker;
-    if (picker !== undefined) {
-      const handle = await picker.call(window, { suggestedName: name, types: [{ description: '内部测算报告', accept: { 'text/html': ['.html'] } }] });
-      const writable = await handle.createWritable(); await writable.write(html); await writable.close();
-      state.status = `已导出报告 ${handle.name}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`;
-    } else {
-      downloadText(name, html, 'text/html');
-      state.status = `已发起报告下载，请确认文件已保存；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`;
-    }
+    const outcome = await saveTextOrDownload({ suggestedName: name, text: html, mime: 'text/html', description: '内部测算报告', extension: '.html' });
+    state.status = outcome.status === 'SAVED'
+      ? `已导出报告 ${outcome.fileName}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`
+      : `已发起报告下载，请确认文件已保存；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`;
     state.statusLevel = 'warn';
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
@@ -1282,17 +1250,10 @@ async function exportWorkbook(customer: boolean): Promise<void> {
     const bytes = quote ? createCustomerWorkbook(quote,undefined,view) : createInternalWorkbook(project, undefined, workflow.sensitivityControls.enabled ? workflow.sensitivityControls : undefined, workflow.settlementPlan ?? undefined,containerBill.draft??undefined,containerPair.pair??undefined);
     const name = quote ? customerQuoteFileName(quote,view).replace(/\.html$/, '.xlsx') : safeFileName(`${project.name || 'trade-cost'}-内部成本`, 'xlsx');
     const blob = new Blob([bytes], { type: XLSX_MIME });
-    const picker = (window as SaveFilePickerWindow).showSaveFilePicker;
-    if (picker !== undefined) {
-      const handle = await picker.call(window, { suggestedName: name, types: [{ description: label, accept: { [XLSX_MIME]: ['.xlsx'] } }] });
-      const writable = await handle.createWritable(); await writable.write(blob); await writable.close();
-      state.status = `已导出${label} ${handle.name}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`;
-    } else {
-      const url = URL.createObjectURL(blob);
-      try { const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); }
-      finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
-      state.status = `已发起${label}下载，请确认文件已保存；项目保存状态未改变`;
-    }
+    const outcome = await saveBlobOrDownload({ suggestedName: name, blob, mime: XLSX_MIME, description: label, extension: '.xlsx' });
+    state.status = outcome.status === 'SAVED'
+      ? `已导出${label} ${outcome.fileName}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`
+      : `已发起${label}下载，请确认文件已保存；项目保存状态未改变`;
     state.statusLevel = 'warn';
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
@@ -1323,9 +1284,7 @@ async function exportCustomerPdf(): Promise<void> {
       const writable = await handle.createWritable(); await writable.write(blob); await writable.close();
       state.status = `已导出客户报价 PDF 草稿 ${handle.name}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`;
     } else {
-      const url = URL.createObjectURL(blob);
-      try { const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); }
-      finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      downloadBlob(name, blob);
       state.status = '已发起客户报价 PDF 草稿下载，请确认文件已保存；项目保存状态未改变';
     }
     state.statusLevel = 'warn';
@@ -1345,15 +1304,10 @@ async function exportCustomerQuote(bilingual=false): Promise<void> {
     const html = bilingual?createBilingualSummaryDocument(quote):createCustomerQuoteDocument(quote,undefined,view);
     const name = bilingual?customerQuoteFileName(quote).replace('-客户报价草稿.html','-中英文条款摘要草稿.html').replace(/[\u0000-\u001F]/g,'-'):customerQuoteFileName(quote,view);
     if(bilingual){workflow.customerSummaryBusy=true;render();}
-    const picker = (window as SaveFilePickerWindow).showSaveFilePicker;
-    if (picker !== undefined) {
-      const handle = await picker.call(window, { suggestedName: name, types: [{ description: bilingual?'中英文条款摘要草稿':'客户报价说明草稿', accept: { 'text/html': ['.html'] } }] });
-      const writable = await handle.createWritable(); await writable.write(html); await writable.close();
-      state.status = `已导出${label}草稿 ${handle.name}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`;
-    } else {
-      downloadText(name, html, 'text/html');
-      state.status = `已发起${label}草稿下载，请确认文件已保存；项目保存状态未改变`;
-    }
+    const outcome = await saveTextOrDownload({ suggestedName: name, text: html, mime: 'text/html', description: bilingual ? '中英文条款摘要草稿' : '客户报价说明草稿', extension: '.html' });
+    state.status = outcome.status === 'SAVED'
+      ? `已导出${label}草稿 ${outcome.fileName}；项目文件仍需单独保存${state.dirty ? '；有未保存改动' : ''}`
+      : `已发起${label}草稿下载，请确认文件已保存；项目保存状态未改变`;
     state.statusLevel = 'warn';
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') { state.status = `已取消${label}导出，项目保存状态未改变`; state.statusLevel = 'warn'; }
@@ -1390,6 +1344,11 @@ function openProjectFromText(text: string, fileName: string, fromRecent=false): 
     state.fileName = fromRecent?null:fileName;
     state.savedAt = null;
     state.dirty = fromRecent;
+    uiPrompt.pendingReplace = null;
+    uiPrompt.pendingCaseId = null;
+    midTermPanels.negotiation = newNegotiationState();
+    midTermPanels.variance = newVarianceState();
+    resetHistoryBaseline();
   } catch (error) {
     showFileError(error);
     return false;
@@ -1400,6 +1359,10 @@ function openProjectFromText(text: string, fileName: string, fromRecent=false): 
 }
 
 function newProject(mode: 'sample' | 'china-sample' | 'china-blank' = 'sample'): void {
+  uiPrompt.pendingReplace = null;
+  uiPrompt.pendingCaseId = null;
+  midTermPanels.negotiation = newNegotiationState();
+  midTermPanels.variance = newVarianceState();
   workflow.pairFxLease=null;containerPair.cancelReads();
   workflow.projectReadEpoch++;
   workflow.settlementPlan = null;
@@ -1417,6 +1380,63 @@ function newProject(mode: 'sample' | 'china-sample' | 'china-blank' = 'sample'):
   state.savedAt = null;
   state.dirty = true;
   state.status = mode === 'china-blank' ? '已新建空白中国进口交易，请按录入提示填写' : '已载入示例数据';
+  state.statusLevel = 'info';
+  resetHistoryBaseline();
+  recompute();
+  render();
+}
+
+function loadCaseStudy(caseId: string): void {
+  const study = findTradeCaseStudy(caseId);
+  if (!study) return;
+  uiPrompt.pendingReplace = null;
+  uiPrompt.pendingCaseId = null;
+  midTermPanels.negotiation = newNegotiationState();
+  midTermPanels.variance = newVarianceState();
+  workflow.pairFxLease = null;
+  containerPair.cancelReads();
+  workflow.projectReadEpoch++;
+  workflow.settlementPlan = null;
+  workflow.settlementEpoch++;
+  workflow.sensitivityControls = newSensitivityControls();
+  workflow.customerFields = emptyCustomerQuoteFields();
+  workflow.customerView = 'full';
+  workflow.customerReviewed = false;
+  state.project = study.build();
+  workflow.workspaceNote = `${study.title}（${study.badge}）：${study.recommended_checks}`;
+  state.fxRows = booksToRows(state.project.fx_books);
+  containerBill.projectChanged();
+  state.fileEvidence = unknownFileEvidence();
+  state.fileName = null;
+  state.savedAt = null;
+  state.dirty = true;
+  state.status = `已载入实战沙盘：${study.title}`;
+  state.statusLevel = 'info';
+  expandedEvidenceSections.add('full-results');
+  collapsedSections.delete('full-results');
+  resetHistoryBaseline();
+  recompute();
+  render();
+}
+
+function applyHistoryStep(direction: 'undo' | 'redo'): void {
+  const step =
+    direction === 'undo'
+      ? midTermPanels.history.undo(state.project, state.fxRows)
+      : midTermPanels.history.redo(state.project, state.fxRows);
+  if (!step) return;
+  containerPair.cancelReads();
+  state.project = structuredClone(step.project);
+  state.fxRows = structuredClone(step.fxRows);
+  midTermPanels.baselineSnapshot = {
+    project: structuredClone(state.project),
+    fxRows: structuredClone(state.fxRows),
+  };
+  containerBill.projectChanged();
+  workflow.projectReadEpoch++;
+  workflow.customerReviewed = false;
+  state.dirty = true;
+  state.status = direction === 'undo' ? `已撤销上一步修改（剩余可撤销 ${midTermPanels.history.undoCount()} 步）` : `已重做修改（剩余可重做 ${midTermPanels.history.redoCount()} 步）`;
   state.statusLevel = 'info';
   recompute();
   render();
@@ -1459,9 +1479,11 @@ function renderApp(): void {
       <div class="brand">国际贸易成本<span class="sub">COCUDTT · 本地工作台</span></div>
       ${renderModeSwitch(workflow.workspaceMode)}
       <div class="file-actions workspace-file-actions">
-        <button class="primary" data-action="save">保存项目</button>
+        <button type="button" class="undo-redo-btn" data-action="undo-edit" title="撤销上一步修改 (Ctrl+Z)"${midTermPanels.history.canUndo() ? '' : ' disabled'}>撤销</button>
+        <button type="button" class="undo-redo-btn" data-action="redo-edit" title="重做修改 (Ctrl+Y)"${midTermPanels.history.canRedo() ? '' : ' disabled'}>重做</button>
+        <button class="primary" data-action="save" title="保存项目 JSON (Ctrl+S)">保存项目</button>
         <details class="workspace-export" data-evidence-section="file-menu"><summary data-action="toggle-file-menu">项目与导出</summary><div>
-        <button data-action="open">打开项目 JSON</button>
+        <button data-action="open" title="打开项目 JSON (Ctrl+O)">打开项目 JSON</button>
         <button data-action="export-report"${state.result === null || state.comparison === null ? ' disabled' : ''}>导出内部测算报告</button>
         <button data-action="export-internal-xlsx"${state.comparison === null ? ' disabled' : ''}>导出内部成本 Excel</button>
         <button data-action="preview-customer-quote">客户报价预览</button>
@@ -1472,9 +1494,11 @@ function renderApp(): void {
       ${renderCalculationStatus(workspace)}
     </header>
     <main class="layout">
-      <div class="workspace-file-state"><span class="${saveState.className}" role="status" aria-live="polite">${escapeHtml(saveState.text)}</span><span>仅供学习与内部测算。数据仅在本机浏览器；清除存储会丢失草稿，请另存项目 JSON。</span></div>
-      ${renderQuickStart(state.project,workflow.workspaceNote)}
+      <div class="workspace-file-state"><span class="${saveState.className}" role="status" aria-live="polite">${escapeHtml(saveState.text)}</span><span>仅供学习与内部测算。数据仅在本机浏览器；清除存储会丢失草稿，请另存项目 JSON（Ctrl+S）。</span></div>
+      ${renderQuickStart(state.project,workflow.workspaceNote,{dirty:state.dirty,pendingReplace:uiPrompt.pendingReplace})}
       ${onboarding.entry()}
+      ${renderWorkspaceNav(workspace)}
+      ${renderCaseLibraryPanel(state.dirty, uiPrompt.pendingCaseId)}
       ${renderRecentProjects(recentProjects,expandedEvidenceSections.has('recent-projects'))}
       ${renderFormsRow(state.project,workflow.workspaceMode==='beginner')}
       <div class="mobile-settings-entry"><button type="button" data-action="show-mobile-settings">高级设置 · 费用、汇率与税务 →</button></div>
@@ -1482,9 +1506,13 @@ function renderApp(): void {
       ${quickCosts.render(state.project,state.result)}
       ${renderWorkspaceSummary(workspace)}
       ${renderCalculationLearning(state.result,state.error)}
-      <details class="panel workspace-results" data-evidence-section="full-results"${workflow.workspaceMode==='professional'&&!collapsedSections.has('full-results')?' open':''}><summary><span class="panel-title">完整计算过程与方案对比</span><span class="hint">公式、费用归属、税基、风险与来源</span></summary><div class="panel-body">
-      ${renderOutputColumn({ result: state.result, comparison: state.comparison, error: state.error, inputLocations: workflow.inputLocations })}
+      <details class="panel workspace-results" data-evidence-section="full-results"${workflow.workspaceMode==='professional'&&!collapsedSections.has('full-results')?' open':''}><summary><span class="panel-title">完整计算过程与方案对比</span><span class="hint">公式、费用归属、财务比率、合规核查与来源</span></summary><div class="panel-body">
+      ${renderOutputColumn({ result: state.result, comparison: state.comparison, error: state.error, inputLocations: workflow.inputLocations, interactive: true, currentIncoterm: state.project.incoterm, quantity: state.project.goods.quantity, unit: state.project.goods.unit, ...(state.result ? { compliance: reviewIncotermCompliance({ trade: toTrade(workspace.project), scenario: toScenario(workspace.project), result: state.result, taxProfile: workspace.project.tax_profile }) } : {}) })}
       ${renderSensitivityPanel(currentProject(), state.result, workflow.sensitivityControls, workflow.sensitivityAnalysis, workflow.sensitivityError)}
+      ${renderNegotiationPanel(currentProject(), state.result, state.comparison, midTermPanels.negotiation)}
+      ${renderMultiSkuPanel(midTermPanels.multiSku)}
+      ${renderVariancePanel(currentProject(), state.result, midTermPanels.variance)}
+      ${renderInsurancePanel(currentProject(), midTermPanels.insurance)}
       </div></details>
       <details class="panel workspace-advanced" data-evidence-section="advanced-settings"${workflow.workspaceMode==='professional'&&!collapsedSections.has('advanced-settings')?' open':''}><summary><span class="panel-title">高级设置</span><span class="hint">运保费、汇率、税务与合同依据</span></summary><div class="panel-body">
       <p class="hint block">适用场景：录入实际费用、进口计税、商业和海关汇率，或核对合同费用约定。收起只改变显示，原字段仍参与计算；没有录入的费用不会自动视为已核实的零费用。</p>
@@ -1498,11 +1526,13 @@ function renderApp(): void {
       ${feePrecisionWorkspace.render()}
       ${feeEnvelopeWorkspace.render()}
       </div></details>
+      <details class="panel workspace-handoff" data-evidence-section="business-handoff"${workflow.workspaceMode==='professional'&&!collapsedSections.has('business-handoff')?' open':''}><summary><span class="panel-title">业务资料与交接</span><span class="hint">内部付款计划、集装箱账单、配对与客户报价</span></summary><div class="panel-body">
       <div class="workspace-section-label"><h2>业务资料与交接</h2><p>按实际需要展开。独立账单、付款计划与核对记录不自动写入交易成本。</p><button type="button" data-action="fee-workflow-go" data-fee-workflow-target="guide">费用工作流 · 查看步骤与待办 →</button></div>
       ${renderSettlementPanel(currentProject(), workflow.settlementPlan, state.result, workflow.settlementBusy)}
       ${renderContainerBillPanel(containerBill.draft,currentProject(),containerBill.busy,containerBill.message)}
       ${renderContainerCostPairPanel(containerPair)}
       ${renderCustomerQuotePanel(currentProject(), workflow.customerFields, workflow.customerReviewed, workflow.customerPreview, workflow.customerError, workflow.customerPdfBusy,workflow.customerSummaryBusy,workflow.customerView)}
+      </div></details>
       <details class="panel" data-evidence-section="workspace-help"${workflow.workspaceMode==='professional'&&!collapsedSections.has('workspace-help')?' open':''}><summary><span class="panel-title">帮助、示例与文件模板</span><span class="hint">适用范围、假设说明及恢复检查</span></summary><div class="panel-body">
       <aside class="responsibility-notice" aria-label="责任声明">本工具仅供学习与内部测算参考，不构成法律或专业贸易建议。实际合同请以 Incoterms® 官方文本及当地法规为准。</aside>
       <details class="panel" data-evidence-section="project-introduction">
@@ -1553,12 +1583,19 @@ function renderApp(): void {
 }
 
 function commit(): void {
+  if (midTermPanels.baselineSnapshot !== null) {
+    midTermPanels.history.record(midTermPanels.baselineSnapshot.project, midTermPanels.baselineSnapshot.fxRows, '编辑变更');
+  }
   containerPair.cancelReads();
   invalidateTransportCostLinks(state.project);
   containerBill.projectChanged();
   workflow.projectReadEpoch++;
   workflow.customerReviewed = false;
   state.dirty = true;
+  midTermPanels.baselineSnapshot = {
+    project: structuredClone(state.project),
+    fxRows: structuredClone(state.fxRows),
+  };
   recompute();
   render();
 }
@@ -1603,13 +1640,41 @@ function bind(): void {
   const calculationInput = (target: HTMLInputElement): boolean => target.type!=='file' &&
     (target.dataset.quickCostField==='amount'||['path','itemField','fxField','hsField','contractField','logisticsField'].some(key=>target.dataset[key]!==undefined));
   const customerText=(target:unknown):target is HTMLTextAreaElement=>typeof HTMLTextAreaElement!=='undefined'&&target instanceof HTMLTextAreaElement&&CUSTOMER_QUOTE_FIELDS.some(key=>key===target.dataset.customerField);
-  const commitsInput=(action:string):boolean=>['save','open','toggle-file-menu','show-field-help','show-quick-costs','show-cost-settings','show-full-results','show-calculation-learning','learning-target','show-mobile-settings','close-mobile-settings','locate-workspace-issue','locate-input','locate-input-review','show-onboarding','customer-view','show-project-templates'].includes(action)||action.startsWith('mode-')||action.startsWith('recent-')||action.startsWith('fee-tax-')||action.startsWith('fee-precision-')||action.startsWith('fee-envelope-');
+  const commitsInput=(action:string):boolean=>['save','open','toggle-file-menu','show-field-help','show-quick-costs','show-cost-settings','show-full-results','show-calculation-learning','learning-target','show-mobile-settings','close-mobile-settings','locate-workspace-issue','locate-input','locate-input-review','show-onboarding','customer-view','show-project-templates','apply-calculation','switch-incoterm','quick-cost-pick','jump-section','prepare-replace','cancel-replace'].includes(action)||action.startsWith('mode-')||action.startsWith('recent-')||action.startsWith('fee-tax-')||action.startsWith('fee-precision-')||action.startsWith('fee-envelope-');
   const flushInput=():void=>{
     const active=document.activeElement;
     if((active instanceof HTMLInputElement||customerText(active))&&(workflow.editedControl===active||active instanceof HTMLInputElement&&workflow.pendingCalculation&&calculationInput(active)))active.dispatchEvent(new Event('change',{bubbles:true}));
   };
   mobileSettings.onReturn=()=>runUi('INTERACTION',()=>{flushInput();if(!workflow.pendingCalculation)mobileSettings.dismiss();});
   if(typeof window.addEventListener==='function'&&!boundEvents.has('mobile-resize')){window.addEventListener('resize',()=>runUi('INTERACTION',()=>mobileSettings.resize()));boundEvents.add('mobile-resize');}
+  if(typeof window.addEventListener==='function'&&!boundEvents.has('global-shortcuts')){
+    window.addEventListener('keydown',event=>{
+      if(workflow.recoveryStage)return;
+      const key=event as KeyboardEvent;
+      if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='s'){
+        key.preventDefault();
+        runUi('INTERACTION',()=>{flushInput();if(!workflow.pendingCalculation)void saveProject();});
+      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='o'){
+        key.preventDefault();
+        runUi('INTERACTION',()=>{flushInput();document.querySelector<HTMLInputElement>('#file-input')?.click();});
+      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='z'&&!(key.target instanceof HTMLInputElement||key.target instanceof HTMLTextAreaElement)){
+        if(key.shiftKey){
+          if(midTermPanels.history.canRedo()){key.preventDefault();runUi('INTERACTION',()=>applyHistoryStep('redo'));}
+        }else{
+          if(midTermPanels.history.canUndo()){key.preventDefault();runUi('INTERACTION',()=>applyHistoryStep('undo'));}
+        }
+      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='y'&&!(key.target instanceof HTMLInputElement||key.target instanceof HTMLTextAreaElement)){
+        if(midTermPanels.history.canRedo()){key.preventDefault();runUi('INTERACTION',()=>applyHistoryStep('redo'));}
+      }else if(key.key==='Escape'&&!key.isComposing){
+        let changed=false;
+        if(expandedEvidenceSections.has('file-menu')){expandedEvidenceSections.delete('file-menu');changed=true;}
+        if(uiPrompt.pendingReplace!==null){uiPrompt.pendingReplace=null;changed=true;}
+        if(uiPrompt.pendingCaseId!==null){uiPrompt.pendingCaseId=null;changed=true;}
+        if(changed)runUi('INTERACTION',()=>render());
+      }
+    });
+    boundEvents.add('global-shortcuts');
+  }
   if(typeof window.addEventListener==='function'&&!boundEvents.has('fee-envelope-unload')){window.addEventListener('beforeunload',event=>{const s=feeEnvelopeWorkspace.controller.state();if(s.dirty||s.write_busy||s.cache_busy||s.mutation_busy||s.preview?.source==='MEMORY'||s.incoming_error&&s.incoming_raw){event.preventDefault();event.returnValue='';}});boundEvents.add('fee-envelope-unload');}
   if(typeof window.addEventListener==='function'&&!boundEvents.has('recent-storage')){
     window.addEventListener('storage',event=>runUi('INTERACTION',()=>{
@@ -1640,8 +1705,9 @@ function bind(): void {
   // Keep the active input until a toolbar click can commit it. Otherwise blur
   // replaces the clicked DOM node before mouseup, swallowing the first click.
   listen('mousedown',event=>{
-    const target=event.target;if(!(workflow.pendingCalculation||workflow.editedControl===document.activeElement)||!(target instanceof HTMLElement)||(event as MouseEvent).button!==0)return;
-    const action=target.dataset.action;if(action&&commitsInput(action)||target.dataset.recentField!==undefined||target.dataset.customerField==='reviewed'&&customerText(workflow.editedControl))event.preventDefault();
+    const rawTarget=event.target;if(!(workflow.pendingCalculation||workflow.editedControl===document.activeElement)||!(rawTarget instanceof HTMLElement)||(event as MouseEvent).button!==0)return;
+    const target=(typeof rawTarget.closest==='function'?rawTarget.closest<HTMLElement>('[data-action]'):null)??rawTarget;
+    const action=target.dataset.action;if(action&&commitsInput(action)||rawTarget.dataset.recentField!==undefined||rawTarget.dataset.customerField==='reviewed'&&customerText(workflow.editedControl))event.preventDefault();
   });
   listen('keydown',event=>{
     const key=event as KeyboardEvent,target=event.target;
@@ -1667,7 +1733,7 @@ function bind(): void {
       if (evidenceSection !== undefined) {
         if (target.open) expandedEvidenceSections.add(evidenceSection);
         else expandedEvidenceSections.delete(evidenceSection);
-        if(['advanced-settings','full-results','workspace-help'].includes(evidenceSection)){
+        if(['advanced-settings','full-results','workspace-help','business-handoff'].includes(evidenceSection)){
           if(target.open)collapsedSections.delete(evidenceSection);else collapsedSections.add(evidenceSection);
         }
         return;
@@ -1781,6 +1847,85 @@ function bind(): void {
     // 客户公开文字使用textarea；其余既有录入仍只接受input/select。
     if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
 
+    if (target.dataset.negotiationField !== undefined) {
+      const field = target.dataset.negotiationField;
+      if (field === 'discount_pct' || field === 'counter_quote' || field === 'target_margin_pct' || field === 'freight_cost_id' || field === 'fx_target') {
+        midTermPanels.negotiation[field] = target.value;
+      } else if (field === 'target_incoterm') {
+        midTermPanels.negotiation.target_incoterm = target.value === '' || INCOTERMS.includes(target.value as Incoterm) ? (target.value as '' | Incoterm) : '';
+      } else if (field === 'matrix_preset' && (target.value === 'STANDARD' || target.value === 'FINE')) {
+        midTermPanels.negotiation.matrix_preset = target.value as TwoWayPreset;
+      } else if (field === 'matrix_metric' && (target.value === 'PROFIT' || target.value === 'MARGIN_PCT' || target.value === 'BUYER_PAYMENT')) {
+        midTermPanels.negotiation.matrix_metric = target.value as TwoWayMetric;
+      }
+      expandedEvidenceSections.add('negotiation');
+      render();
+      return;
+    }
+
+    if (target.dataset.multiskuField !== undefined) {
+      const field = target.dataset.multiskuField;
+      const idx = Number(target.dataset.multiskuIndex);
+      if (field === 'allocation_basis' && ['BY_VALUE', 'BY_WEIGHT', 'BY_VOLUME'].includes(target.value)) {
+        midTermPanels.multiSku.allocation_basis = target.value as AllocationBasis;
+      } else if (field === 'trade_currency') {
+        midTermPanels.multiSku.trade_currency = target.value.trim().toUpperCase() || 'USD';
+      } else if (field === 'customs_fx_rate' || field === 'shared_freight' || field === 'shared_insurance' || field === 'shared_port_charges_cny') {
+        midTermPanels.multiSku[field] = target.value;
+      } else if (Number.isInteger(idx) && midTermPanels.multiSku.lines[idx]) {
+        const line = midTermPanels.multiSku.lines[idx]!;
+        if (field === 'line_name') line.name = target.value;
+        else if (field === 'line_hs') line.hs_code = target.value;
+        else if (field === 'line_qty') line.quantity = target.value;
+        else if (field === 'line_value') line.goods_value = target.value;
+        else if (field === 'line_weight') line.gross_weight_kg = target.value;
+        else if (field === 'line_volume') line.volume_cbm = target.value;
+        else if (field === 'line_duty') line.duty_rate = target.value;
+        else if (field === 'line_vat') line.vat_rate = target.value;
+        else if (field === 'line_consumption') line.consumption_tax_rate = target.value;
+      }
+      midTermPanels.multiSkuTouched = true;
+      expandedEvidenceSections.add('multi-sku');
+      render();
+      return;
+    }
+
+    if (target.dataset.insuranceField !== undefined) {
+      const field = target.dataset.insuranceField;
+      if (field === 'clause' && ['ICC_C', 'ICC_B', 'ICC_A'].includes(target.value)) {
+        midTermPanels.insurance.clause = target.value as InsuranceClauseLevel;
+      } else if (field === 'currency') {
+        midTermPanels.insurance.currency = target.value.trim().toUpperCase() || 'USD';
+      } else if (
+        field === 'cfr_or_cpt_amount' ||
+        field === 'markup_pct' ||
+        field === 'base_rate_pct' ||
+        field === 'extra_rate_pct'
+      ) {
+        midTermPanels.insurance[field] = target.value;
+      }
+      expandedEvidenceSections.add('insurance-calc');
+      render();
+      return;
+    }
+
+    if (target.dataset.varianceField !== undefined) {
+      const field = target.dataset.varianceField;
+      if (
+        field === 'actual_quote' ||
+        field === 'actual_freight' ||
+        field === 'actual_insurance' ||
+        field === 'actual_port_and_local' ||
+        field === 'actual_import_tax' ||
+        field === 'actual_fx_rate'
+      ) {
+        midTermPanels.variance[field] = target.value;
+      }
+      expandedEvidenceSections.add('variance-review');
+      render();
+      return;
+    }
+
     if (target.dataset.sensitivityField !== undefined) {
       const field = target.dataset.sensitivityField;
       if (field === 'enabled') workflow.sensitivityControls.enabled = target instanceof HTMLInputElement && target.checked;
@@ -1845,9 +1990,28 @@ function bind(): void {
     commit();
   });
 
+  const applyCleanedNumeric = (
+    target: { kind: 'path'; path: string } | { kind: 'item'; id: string; field: string; tier?: number } | { kind: 'fx'; id: string },
+    cleaned: string,
+  ): boolean => {
+    if (target.kind === 'path') {
+      onProjectField(target.path, { value: cleaned } as HTMLInputElement);
+    } else if (target.kind === 'item') {
+      onItemField(target.id, target.field, {
+        value: cleaned,
+        dataset: target.tier !== undefined ? { tierIndex: String(target.tier) } : {},
+      } as unknown as HTMLInputElement);
+    } else {
+      onFxField(target.id, 'rate', { value: cleaned } as HTMLInputElement);
+    }
+    commit();
+    return true;
+  };
+
   listen('click', (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
+    const rawTarget = event.target;
+    if (!(rawTarget instanceof HTMLElement)) return;
+    const target = (typeof rawTarget.closest === 'function' ? rawTarget.closest<HTMLElement>('[data-action]') : null) ?? rawTarget;
     const action = target.dataset.action;
     if (action === undefined) return;
     if(action === 'download-fee-exercises') {void exportFeeWorkflowExercises();return;}
@@ -1858,14 +2022,284 @@ function bind(): void {
       const destination=feeWorkflowTarget(target.dataset.feeWorkflowTarget);if(!destination)return;
       mobileSettings.remember(target);flushInput();
       const element=document.querySelector<HTMLElement>(destination.selector);
-      if(element){expandedEvidenceSections.add(destination.section);mobileSettings.route(element,target);revealWorkspaceElement(element);if(element.parentElement instanceof HTMLDetailsElement)element.parentElement.open=true;}
+      if(element){expandedEvidenceSections.add(destination.section);if(typeof element.closest==='function'&&element.closest('[data-evidence-section="business-handoff"]'))expandedEvidenceSections.add('business-handoff');mobileSettings.route(element,target);revealWorkspaceElement(element);if(element.parentElement instanceof HTMLDetailsElement)element.parentElement.open=true;}
       return;
     }
-    if(['show-mobile-settings','show-cost-settings','locate-workspace-issue','locate-input','locate-input-review'].includes(action))mobileSettings.remember(target);
+    if(['show-mobile-settings','show-cost-settings','locate-workspace-issue','locate-input','locate-input-review','jump-section'].includes(action))mobileSettings.remember(target);
     if(commitsInput(action))flushInput();
     if(workflow.pendingCalculation&&(action==='save'||action.startsWith('export-')||action==='preview-customer-quote'||action.startsWith('mode-')||action==='show-calculation-learning'||action==='learning-target'))return;
-    if(!action.startsWith('pair-')&&!action.startsWith('recent-')&&!['show-onboarding','close-onboarding','onboarding-next','onboarding-back','customer-view','show-project-templates'].includes(action))containerPair.cancelReads();
+    if(!action.startsWith('pair-')&&!action.startsWith('recent-')&&!['show-onboarding','close-onboarding','onboarding-next','onboarding-back','customer-view','show-project-templates','jump-section','prepare-replace','cancel-replace'].includes(action))containerPair.cancelReads();
     switch (action) {
+      case 'apply-calculation': {
+        workflow.pendingCalculation = false;
+        recompute();
+        render();
+        break;
+      }
+      case 'prepare-replace': {
+        const mode = target.dataset.replaceMode as ReplaceMode | undefined;
+        if (mode === 'sample' || mode === 'china-sample' || mode === 'china-blank') {
+          if (!state.dirty) {
+            newProject(mode);
+          } else {
+            uiPrompt.pendingReplace = mode;
+            render();
+          }
+        }
+        break;
+      }
+      case 'cancel-replace': {
+        uiPrompt.pendingReplace = null;
+        render();
+        break;
+      }
+      case 'switch-incoterm': {
+        const term = target.dataset.incoterm as Incoterm | undefined;
+        if (term === undefined || !INCOTERMS.includes(term) || !isIncotermAvailable(state.project.carriage_mode, term)) break;
+        if (state.project.incoterm !== term) {
+          state.project.incoterm = term;
+          commit();
+          state.status = `已切换到 ${term} 方案`;
+          state.statusLevel = 'info';
+          render();
+        }
+        const summaryHeading = document.querySelector<HTMLElement>('[aria-labelledby="workspace-result-title"]');
+        if (summaryHeading) summaryHeading.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        break;
+      }
+      case 'quick-cost-pick': {
+        const { quickCostKind, quickCostId, quickCostLease } = target.dataset;
+        if (quickCostId && quickCosts.choose(state.project, quickCostKind, quickCostId, quickCostLease)) {
+          expandedEvidenceSections.add('quick-costs');
+          render();
+          const input = [...document.querySelectorAll<HTMLElement>('[data-quick-cost-field="amount"]')].find(
+            (el) => el.dataset.quickCostKind === quickCostKind && el.dataset.quickCostId === quickCostId,
+          );
+          if (input) revealWorkspaceElement(input);
+        }
+        break;
+      }
+      case 'clean-workspace-issue': {
+        const index = Number(target.dataset.issueIndex);
+        const issue = state.error !== null && Number.isInteger(index) ? workspaceIssues(currentProject(), state.fxRows)[index] : undefined;
+        if (!issue || issue.cleaned === undefined) break;
+        if (issue.path !== undefined) applyCleanedNumeric({ kind: 'path', path: issue.path }, issue.cleaned);
+        else if (issue.fxRow !== undefined) applyCleanedNumeric({ kind: 'fx', id: issue.fxRow }, issue.cleaned);
+        else if (issue.itemId !== undefined && issue.itemField !== undefined) {
+          applyCleanedNumeric({ kind: 'item', id: issue.itemId, field: issue.itemField, ...(issue.tierIndex !== undefined ? { tier: issue.tierIndex } : {}) }, issue.cleaned);
+        }
+        break;
+      }
+      case 'clean-input-review': {
+        const key = target.dataset.cleanKey;
+        const issue = inputReviews(currentProject(), state.fxRows).find((candidate) => candidate.key === key);
+        if (!issue || issue.code !== 'FORMAT' || (issue.target.kind === 'item' && issue.target.field === 'cost_name')) break;
+        const cleaned = suggestCleanNumeric(issue.raw);
+        if (cleaned !== null) applyCleanedNumeric(issue.target, cleaned);
+        break;
+      }
+      case 'toggle-negotiation-matrix': {
+        midTermPanels.negotiation.matrix_enabled = !midTermPanels.negotiation.matrix_enabled;
+        expandedEvidenceSections.add('negotiation');
+        render();
+        break;
+      }
+      case 'multisku-seed-project': {
+        midTermPanels.multiSku = newMultiSkuState(currentProject());
+        midTermPanels.multiSkuTouched = true;
+        expandedEvidenceSections.add('multi-sku');
+        render();
+        break;
+      }
+      case 'multisku-add-line': {
+        if (midTermPanels.multiSku.lines.length < 50) {
+          const nextNum = midTermPanels.multiSku.lines.length + 1;
+          midTermPanels.multiSku.lines.push({
+            sku_id: `SKU-${nextNum}`,
+            name: `新增商品品目 ${nextNum}`,
+            hs_code: '',
+            quantity: '100',
+            unit: '件',
+            goods_value: '10000',
+            gross_weight_kg: '500',
+            volume_cbm: '3',
+            duty_rate: '0.08',
+            vat_rate: '0.13',
+            consumption_tax_rate: '0',
+          });
+        }
+        midTermPanels.multiSkuTouched = true;
+        expandedEvidenceSections.add('multi-sku');
+        render();
+        break;
+      }
+      case 'multisku-remove-line': {
+        const idx = Number(target.dataset.multiskuIndex);
+        if (Number.isInteger(idx) && midTermPanels.multiSku.lines.length > 1) {
+          midTermPanels.multiSku.lines.splice(idx, 1);
+          midTermPanels.multiSkuTouched = true;
+        }
+        expandedEvidenceSections.add('multi-sku');
+        render();
+        break;
+      }
+      case 'variance-fill-sample': {
+        if (state.result) {
+          const r = state.result;
+          const zero = r.seller.revenue.minus(r.seller.revenue);
+          const freight = r.items.filter((i) => !i.item.is_goods_value && i.item.source !== 'DERIVED' && i.item.cost_category === 'MAIN_CARRIAGE').reduce((a, i) => a.plus(i.base_amount), zero);
+          const ins = r.items.filter((i) => !i.item.is_goods_value && i.item.source !== 'DERIVED' && i.item.cost_category === 'INSURANCE').reduce((a, i) => a.plus(i.base_amount), zero);
+          const other = r.items.filter((i) => !i.item.is_goods_value && i.item.source !== 'DERIVED' && i.item.cost_category !== 'MAIN_CARRIAGE' && i.item.cost_category !== 'INSURANCE').reduce((a, i) => a.plus(i.base_amount), zero);
+          const importTaxTotal = r.import_tax.duty.plus(r.import_tax.consumption_tax).plus(r.import_tax.vat);
+          midTermPanels.variance.actual_quote = r.seller.revenue.toFixed(2);
+          midTermPanels.variance.actual_freight = freight.times('1.08').toFixed(2);
+          midTermPanels.variance.actual_insurance = ins.toFixed(2);
+          midTermPanels.variance.actual_port_and_local = other.plus('1850').toFixed(2);
+          midTermPanels.variance.actual_import_tax = importTaxTotal.gt(0) ? importTaxTotal.times('1.02').toFixed(2) : '';
+          const commBook = currentProject().fx_books.find((b) => b.type !== 'CUSTOMS') ?? currentProject().fx_books[0];
+          const firstRate = commBook ? Object.entries(commBook.rates).find(([p]) => p.split('/')[0] !== p.split('/')[1])?.[1] : undefined;
+          midTermPanels.variance.actual_fx_rate = firstRate !== undefined ? String(Number((Number(firstRate) * 1.015).toFixed(4))) : '';
+        }
+        expandedEvidenceSections.add('variance-review');
+        render();
+        break;
+      }
+      case 'variance-clear': {
+        midTermPanels.variance = newVarianceState();
+        expandedEvidenceSections.add('variance-review');
+        render();
+        break;
+      }
+      case 'undo-edit': {
+        applyHistoryStep('undo');
+        break;
+      }
+      case 'redo-edit': {
+        applyHistoryStep('redo');
+        break;
+      }
+      case 'copy-internal-summary': {
+        if (!state.result) break;
+        const summaryText = buildInternalSummaryText(currentProject(), state.result);
+        const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+        if (clip && typeof clip.writeText === 'function') {
+          void clip
+            .writeText(summaryText)
+            .then(() => {
+              state.status = '已复制内部测算摘要到剪贴板（仅供内部沟通，不含客户公开承诺）';
+              state.statusLevel = 'info';
+              render();
+            })
+            .catch(() => {
+              state.status = '浏览器拒绝自动写入剪贴板，请使用「导出内部测算报告」留存';
+              state.statusLevel = 'warn';
+              render();
+            });
+        } else {
+          state.status = '当前浏览器环境不支持一键剪贴板，请使用「导出内部测算报告」留存';
+          state.statusLevel = 'warn';
+          render();
+        }
+        break;
+      }
+      case 'insurance-sync-project': {
+        midTermPanels.insurance = seedInsuranceStateFromProject(currentProject());
+        expandedEvidenceSections.add('insurance-calc');
+        render();
+        break;
+      }
+      case 'apply-insurance-premium': {
+        const item = findEditableInsuranceItem(state.project, midTermPanels.insurance.currency);
+        if (!item) break;
+        const calc = calculateMarineInsurance({
+          cfr_or_cpt_amount: midTermPanels.insurance.cfr_or_cpt_amount,
+          currency: midTermPanels.insurance.currency,
+          markup_pct: midTermPanels.insurance.markup_pct,
+          base_rate_pct: midTermPanels.insurance.base_rate_pct,
+          extra_rate_pct: midTermPanels.insurance.extra_rate_pct,
+          clause: midTermPanels.insurance.clause,
+          current_project_insurance: item.amount ?? null,
+        });
+        if (calc.error === null) {
+          item.amount = calc.premium.toFixed(2);
+          state.status = `已按循环保费公式将「${item.cost_name}」更新为 ${calc.premium.toFixed(2)} ${midTermPanels.insurance.currency}（可按撤销还原）`;
+          state.statusLevel = 'info';
+          expandedEvidenceSections.add('insurance-calc');
+          commit();
+        }
+        break;
+      }
+      case 'prepare-case-study': {
+        const cid = target.dataset.caseId;
+        if (cid && findTradeCaseStudy(cid)) {
+          uiPrompt.pendingCaseId = cid;
+          expandedEvidenceSections.add('case-library');
+          render();
+        }
+        break;
+      }
+      case 'cancel-case-load': {
+        uiPrompt.pendingCaseId = null;
+        render();
+        break;
+      }
+      case 'load-case-study': {
+        const cid = target.dataset.caseId;
+        if (cid) loadCaseStudy(cid);
+        break;
+      }
+      case 'jump-section': {
+        const dest = target.dataset.jumpTarget;
+        if (dest === 'forms') {
+          mobileSettings.dismiss(false);
+          focusInputSection('goods');
+        } else if (dest === 'quick-costs') {
+          mobileSettings.dismiss(false);
+          expandedEvidenceSections.add('quick-costs');
+          render();
+          const el = document.querySelector<HTMLElement>('[data-evidence-section="quick-costs"] > summary');
+          if (el) revealWorkspaceElement(el);
+        } else if (dest === 'summary') {
+          mobileSettings.dismiss(false);
+          const el = document.querySelector<HTMLElement>('[aria-labelledby="workspace-result-title"]');
+          if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        } else if (dest === 'compare') {
+          mobileSettings.dismiss(false);
+          expandedEvidenceSections.add('full-results');
+          collapsedSections.delete('full-results');
+          render();
+          const el = document.querySelector<HTMLElement>('[data-compare-section]') ?? document.querySelector<HTMLElement>('[data-evidence-section="full-results"] > summary');
+          if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        } else if (dest === 'negotiation' || dest === 'multi-sku' || dest === 'variance' || dest === 'insurance') {
+          mobileSettings.dismiss(false);
+          const sectionKey = dest === 'variance' ? 'variance-review' : dest === 'insurance' ? 'insurance-calc' : dest;
+          expandedEvidenceSections.add('full-results');
+          collapsedSections.delete('full-results');
+          expandedEvidenceSections.add(sectionKey);
+          render();
+          const el = document.querySelector<HTMLElement>(`[data-evidence-section="${sectionKey}"] > summary`);
+          if (el) revealWorkspaceElement(el);
+        } else if (dest === 'case-library') {
+          mobileSettings.dismiss(false);
+          expandedEvidenceSections.add('case-library');
+          render();
+          const el = document.querySelector<HTMLElement>('[data-evidence-section="case-library"] > summary');
+          if (el) revealWorkspaceElement(el);
+        } else if (dest === 'advanced') {
+          expandedEvidenceSections.add('advanced-settings');
+          collapsedSections.delete('advanced-settings');
+          render();
+          if (!mobileSettings.open(target)) focusInputSection('items');
+        } else if (dest === 'handoff') {
+          mobileSettings.dismiss(false);
+          expandedEvidenceSections.add('business-handoff');
+          collapsedSections.delete('business-handoff');
+          render();
+          const el = document.querySelector<HTMLElement>('[data-evidence-section="business-handoff"] > summary');
+          if (el) revealWorkspaceElement(el);
+        }
+        break;
+      }
       case 'recent-refresh':
       case 'recent-add':
       case 'recent-backup':
@@ -1921,7 +2355,7 @@ function bind(): void {
       case 'mode-professional':
         mobileSettings.dismiss(false);
         workflow.workspaceMode=action==='mode-professional'?'professional':'beginner';
-        for(const section of ['advanced-settings','full-results','workspace-help']) {
+        for(const section of ['advanced-settings','full-results','workspace-help','business-handoff']) {
           if(workflow.workspaceMode==='professional'){expandedEvidenceSections.add(section);collapsedSections.delete(section);}
           else{expandedEvidenceSections.delete(section);collapsedSections.add(section);}
         }
@@ -2084,6 +2518,8 @@ function bind(): void {
       case 'download-period-example': void exportProjectResource(undefined,undefined,target.dataset.periodKind ?? '','period'); break;
       case 'download-project-schema': void exportProjectResource(undefined,target.dataset.schemaKind); break;
       case 'preview-customer-quote':
+        expandedEvidenceSections.add('business-handoff');
+        collapsedSections.delete('business-handoff');
         expandedEvidenceSections.add('customer-quote'); render();
         document.querySelector('[data-evidence-section="customer-quote"]')?.scrollIntoView({ block: 'start' });
         break;
@@ -2212,6 +2648,7 @@ function initializeAppState(): void {
   state = initialState();
   workbenchState.bind(state, 'app');
   workflow.stateInitialized = true;
+  resetHistoryBaseline();
 }
 export function start(): void {
   runUi('STARTUP',startApplication);

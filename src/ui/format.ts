@@ -22,6 +22,13 @@ export function pct(value: Numeric | undefined | null): string {
   return group(toDisplay(value, 4));
 }
 
+/** 百分比展示：0.123456 → 12.35% */
+export function ratePct(value: Numeric | undefined | null, scale = 2): string {
+  if (value === undefined || value === null) return '—';
+  const scaled = typeof value === 'object' && 'times' in value ? value.times(100) : Number(value) * 100;
+  return `${group(toDisplay(scaled, scale))}%`;
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')

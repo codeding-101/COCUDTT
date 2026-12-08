@@ -1,5 +1,28 @@
 # 变更记录
 
+## 2026-12-08 · 易用性与外贸专业深度再升级
+
+- **CIF / CIP 110% 加成循环保费核对器**：新增 [insurance-calc.ts](src/engine/insurance-calc.ts) 与 [insurance-panel.ts](src/ui/insurance-panel.ts)，精确按 `CIF = CFR ÷ (1 − k × r)` 求解 110% 投保金额与循环保费，呈现与简化公式的差额、ICC(C)/(B)/(A) 条款承保差异及完整推导步骤，并支持显式一键写回同币种保险费（可撤销）。
+- **外贸实战与教学沙盘案例库**：新增 [trade-case-library.ts](src/data/trade-case-library.ts) 与 [case-library-panel.ts](src/ui/case-library-panel.ts)，内置 4 套高频实务/教学场景（集装箱整箱误用 FOB vs FCA、高值设备 CIP A 险 vs CIF C 险、DDP 税负与清关障碍、客户压价 6% 谈判沙盘），支持防误替换一键载入。
+- **工作台高频易用性升级**：新增 [history-stack.ts](src/ui/history-stack.ts) 实现 30 步不可变撤销/重做与 `Ctrl+Z` / `Ctrl+Y` 快捷键；测算摘要新增**买方含税落地成本四段占比条**与**一键复制内部测算摘要**；顶部快捷导航新增直达谈判底牌、多品目分摊、实付对账、保费核对与实战案例库入口。
+- **UI 与美术视觉升级**：重构 [styles.css](src/ui/styles.css) 视觉设计系统（柔雾海运金融浅色底纹、毛玻璃吸顶顶栏、翡翠绿渐变英雄摘要卡与暗底玻璃态成本占比条、现代 KPI 卡片与热力矩阵高对比色阶、实战案例卡片浮起微交互与统一按钮层级），同时完整保留移动端响应与离线零外链字体特性。
+- **压力测试与大额精度加固**：新增 [tests/stress-workbench.test.ts](tests/stress-workbench.test.ts) 覆盖 1,000 笔费用分析与对比、7×7 热力矩阵、50 品目质数权重守恒、125 组极端循环保费不动点、200 笔满配离线报告/Excel 导出及 40+ 次真实 UI 高频连击；修复 `insurance-calc.ts` 中间系数 6 位舍入在 10 亿美元级货值下的精度漂移。
+- **内部离线报告快照整合**：升级 [project-report.ts](src/ui/project-report.ts)，导出内部 HTML 报告时可选归档当前谈判底牌、多品目分摊与实付对账复盘快照，同时保持客户导出白名单零泄漏。新增 [tests/advanced-ux-professional.test.ts](tests/advanced-ux-professional.test.ts) 全量覆盖。
+
+## 2026-12-08 · 中期核价与谈判工作台升级
+
+- **谈判底牌与双因素敏感性热力矩阵**：新增 [negotiation.ts](src/engine/negotiation.ts) 与 [negotiation-panel.ts](src/ui/negotiation-panel.ts)，支持客户压价/直接还盘反推卖方净利、盈亏平衡警戒、守住目标毛利率所需报价底线与最小成本压降空间、跨术语切换报价底线，以及按真实 `compare()` 引擎重算的运费 × 汇率 5×5 热力矩阵。
+- **多商品一票（Multi-SKU）显式分摊计税**：新增 [multi-sku.ts](src/engine/multi-sku.ts) 与 [multi-sku-panel.ts](src/ui/multi-sku-panel.ts)，支持多 HS 品目显式选择按货值 / 毛重（kg）/ 体积（m³）分摊共同运保费与目的港杂费，采用显式尾差归集确保逐分对平，并逐品目输出中国一般贸易完税价格、关税、从价消费税、进口增值税、综合有效税率与单位落地成本。
+- **测算基准 vs 实付对账偏差归因**：新增 [variance-review.ts](src/engine/variance-review.ts) 与 [variance-panel.ts](src/ui/variance-panel.ts)，将报价测算基准与实际发票、货代账单、海关缴款书及实际结汇汇率并排复盘，严守“未知不补零”（未录入实付科目保持空值），自动输出按绝对偏差排序的主要归因摘要。
+- **验证与隔离**：新增 [tests/midterm-workbench.test.ts](tests/midterm-workbench.test.ts) 验证手算精度、尾差归集、边界拦截、真实 DOM 交互闭环及客户报价白名单隔离；三项新工作区均为独立内部测算视图，不修改主项目 JSON 格式，也不进入客户导出。
+
+## 2026-12-08 · 易用性、外贸专业性与工程收敛升级
+
+- **易用性提升**：新增显式“立即计算”按钮与 `Ctrl+S` / `Ctrl+O` / `Esc` 快捷键；支持 11 术语方案对比表一键切换当前术语、快捷运保费单条直选、千分位/货币符号一键清理建议、工作台区块跳转导航、新手模式默认折叠“业务副本”交接区、保存前残缺/重复汇率行拦截，以及非阻塞内联防误替换确认；补齐校验字段精确项级定位与敏感性分析边界筛选。
+- **外贸专业性增强**：新增 [trade-metrics.ts](src/engine/trade-metrics.ts)（单位买方落地成本、单件净利、卖方销售毛利率、成本加成率、静态盈亏平衡报价、综合进口有效税负率与税费占比）、[incoterms-matrix.ts](src/domain/incoterms-matrix.ts)（ICC Incoterms® 2020 11 术语 A2–A9 / B2–B9 义务矩阵）与 [compliance-review.ts](src/engine/compliance-review.ts)（集装箱误用 FOB/CFR/CIF、C 组风险/费用分离、CIF/CIP 险别差异、EXW/DDP 清关障碍等上下文合规提醒），并贯通至工作台、内部 HTML 报告与内部 Excel 工作簿，同时严格维持客户导出白名单隔离。
+- **双轨构建与工程模块化**：`vite.config.ts` 升级为双轨构建——`npm run build` 输出在线 ESM 分包（将 `pdf-lib` 与 1.89 MB 离线中文字体拆分为按需懒加载块，首屏 JS gzip 缩减约 85%），`npm run build:single` 继续经 `--mode single` 产出零依赖离线单文件 `trade-cost-engine.html`；从 `src/ui/app.ts` 拆分出 [file-io.ts](src/ui/file-io.ts) 与 [app-draft.ts](src/ui/app-draft.ts)，新增 `tsconfig.tools.json` 与 `npm run typecheck:tools` 并接入 CI；清理冗余 `today` 透传参数。
+- **文档与开源治理**：将原 `README.md` 第 1–127 轮完整历史记录归档至 [docs/releases/history.md](docs/releases/history.md)，精简重写 [README.md](README.md)，新增 [docs/architecture.md](docs/architecture.md)、[CONTRIBUTING.md](CONTRIBUTING.md) 与 [SECURITY.md](SECURITY.md)。
+
 ## 2026-11-05 · 第101至127轮仓库整合
 
 同步源码、文档、已验收离线工具及完整回归所需的合成测试档案。正式工具包含已验收的输入与移动面板异常修复，业务副本与恢复原型继续保留其独立范围。历史报告不重写；CI拆分独立任务并保留原25分钟上限、测试超时与双工作线程。[同步与验收说明](docs/releases/phase127-publication.md)。

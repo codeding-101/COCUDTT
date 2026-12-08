@@ -54,8 +54,12 @@ const shape = (fields: Record<string, Validator>): Validator => described((value
   const object = record(value, path);
   for (const [key, check] of Object.entries(fields)) check(object[key], `${path}.${key}`);
 },{type:'object',properties:Object.fromEntries(Object.entries(fields).map(([key,check])=>[key,check.schema])),required:Object.entries(fields).filter(([,check])=>!check.isOptional).map(([key])=>key),additionalProperties:true});
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const dictionary = (check: Validator): Validator => described((value, path) => {
-  for (const [key, entry] of Object.entries(record(value, path))) check(entry, `${path}.${key}`);
+  for (const [key, entry] of Object.entries(record(value, path))) {
+    if (RESERVED_KEYS.has(key)) fail(`${path}.${key}`, '不能使用保留属性名');
+    check(entry, `${path}.${key}`);
+  }
 },{type:'object',additionalProperties:check.schema});
 
 const money = shape({ amount: numeric, currency: string });

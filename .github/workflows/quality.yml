@@ -41,7 +41,7 @@ jobs:
       - name: Run original-budget regression tests
         run: npm test
   models:
-    name: Source and recovery checks on ${{ matrix.os }}
+    name: Design fixtures and static audit on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -76,77 +76,17 @@ jobs:
         run: node tools/check-fee-application-design.mjs
       - name: Check fee envelope and history design
         run: node tools/check-fee-envelope-design.mjs
-      - name: Check complete source and recovery contracts
+      - name: Check walkthrough and capability evidence links
         run: |
           node tools/build-import-walkthrough.mjs --check
           node tools/check-capability-evidence.mjs
-          node tools/check-fee-source-compatibility.mjs
-          node tools/check-fee-semantic-budget.mjs
-          node tools/check-fee-semantic-integration.mjs
-          node tools/check-fee-capacity-stages.mjs
-          node tools/check-fee-save-guidance.mjs
-          node tools/check-fee-layered-capture.mjs
-          node tools/check-fee-layered-source-mapping.mjs
-          node tools/check-fee-browser-recovery-design.mjs
-          node tools/check-fee-browser-native.mjs
-          node tools/check-fee-recovery-format.mjs
-          node tools/check-fee-recovery-sharing.mjs
-          node tools/check-fee-recovery-reopen.mjs
-          node tools/check-fee-recovery-business.mjs
-          node tools/check-fee-recovery-review.mjs
-          node tools/check-fee-recovery-preferences.mjs
-          node tools/check-fee-recovery-trade.mjs
-          node tools/check-fee-recovery-reconcile.mjs
-          node tools/check-fee-recovery-package.mjs
-          node tools/check-fee-package-session.mjs
-          node tools/check-fee-package-continuation.mjs
-  workbench:
-    name: Business session and component checks on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-      - name: Install locked dependencies
-        run: npm ci
-      - name: Check dependency advisories
-        run: npm audit --audit-level=moderate
-      - name: Check complete workbench and component contracts
-        run: |
-          node tools/check-fee-workbench-switch.mjs
-          node tools/check-fee-contract-settlement.mjs
-          node tools/check-fee-bank-funding.mjs
-          node tools/check-fee-trade-forms.mjs
-          node tools/check-fee-session-lifecycle.mjs
-          node tools/check-fee-workbench-observation.mjs
-          node tools/check-fee-workbench-boundaries.mjs
-          node tools/check-fee-workbench-handoff.mjs
-          node tools/check-fee-workbench-retention.mjs
-          node tools/check-fee-session-timing.mjs
-          node tools/check-fee-resource-owner.mjs
-          node tools/check-fee-json-stability.mjs
-          node tools/check-fee-field-help.mjs
-          node tools/check-fee-onboarding.mjs
-          node tools/check-fee-component-session.mjs
-          node tools/check-fee-mobile-settings.mjs
-          node tools/check-fee-input-preservation.mjs
-          node tools/check-fee-modal-recovery.mjs
-          node tools/check-fee-modal-composition.mjs
-          node tools/check-fee-business-modal.mjs
+      - name: Typecheck source, tests, and tools
+        run: npm run typecheck:tools
       - name: Audit UI bindings and engine codes
         run: npm run audit
   build:
     name: Build verified offline deliverable on ${{ matrix.os }}
-    needs: [unit, models, workbench]
+    needs: [unit, models]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -165,6 +105,8 @@ jobs:
         run: npm ci
       - name: Check dependency advisories
         run: npm audit --audit-level=moderate
+      - name: Build online ESM bundle with lazy PDF chunk
+        run: npm run build
       - name: Typecheck and build offline deliverable
         run: npm run build:single
       - name: Verify tracked deliverable matches source

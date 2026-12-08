@@ -1,9 +1,12 @@
 import { INPUT_SECTION_LABELS, type InputSection } from './input-location.js';
-import type { Responsibility } from '../domain/enums.js';
+import type { Numeric } from '../domain/decimal.js';
+import type { Incoterm, Responsibility } from '../domain/enums.js';
 import { TRADE_NODE_LABELS } from '../domain/enums.js';
 import type { AnalysisResult, EnrichedCostItem } from '../engine/analyze.js';
 import type { Comparison, ComparisonColumn } from '../engine/compare.js';
-import { dec, escapeHtml, levelLabel, warningClass } from './format.js';
+import { computeTradeMetrics } from '../engine/trade-metrics.js';
+import type { ComplianceReview } from '../engine/compliance-review.js';
+import { dec, escapeHtml, levelLabel, ratePct, warningClass } from './format.js';
 import { SOURCE_STATUS_LABELS } from './source-editor.js';
 import { DELIVERY_EVENT_LABELS } from '../domain/logistics.js';
 import { CARRIAGE_MODE_LABELS } from '../domain/enums.js';
@@ -63,6 +66,11 @@ export interface OutputState {
   comparison: Comparison | null;
   error: string | null;
   inputLocations?: readonly InputSection[];
+  interactive?: boolean;
+  currentIncoterm?: Incoterm;
+  quantity?: Numeric;
+  unit?: string;
+  compliance?: ComplianceReview;
 }
 
 function responsibilityTag(responsibility: Responsibility): string {
@@ -123,6 +131,86 @@ function renderHero(result: AnalysisResult): string {
         <strong style="font-size:14px;font-weight:600">${result.risk.needs_confirmation ? '交货地点待确认' : escapeHtml(TRADE_NODE_LABELS[result.risk.transfer_node])}</strong>
         ${separation}
       </div>
+    </div>
+  </section>`;
+}
+
+function renderFinancialMetrics(result: AnalysisResult, quantity?: Numeric, unit = ''): string {
+  const m = computeTradeMetrics(result, quantity, unit);
+  const perUnit = m.unit ? ` / ${escapeHtml(m.unit)}` : ' / 单位';
+  const cur = escapeHtml(m.base_currency);
+  return `
+  <section class="panel" data-report-section="financial-metrics">
+    <div class="panel-body">
+      <h3 class="panel-heading">财务比率与单位经济指标</h3>
+      <p class="hint block">按当前核算币种（${cur}）与商品数量${m.quantity !== null ? `（${escapeHtml(m.quantity.toFixed())} ${escapeHtml(m.unit || '单位')}）` : ''}派生；采购成本未知或分母非正时显示“—”，不以零替代。</p>
+      <div class="summary metrics-grid">
+        <div class="card">
+          <h3>单位经济（${cur}${perUnit}）</h3>
+          <div class="row"><span>单位核算报价</span><strong>${dec(m.unit_quote)}</strong></div>
+          <div class="row"><span>单位落地成本（含税）</span><strong>${dec(m.unit_buyer_landed_with_tax)}</strong></div>
+          <div class="row"><span>单位落地成本（抵扣后）</span><strong>${dec(m.unit_buyer_landed_ex_deductible)}</strong></div>
+          <div class="row"><span>单位卖方利润</span><strong>${m.unit_seller_margin === null ? '—' : dec(m.unit_seller_margin)}</strong></div>
+        </div>
+        <div class="card seller">
+          <h3>卖方盈利与保本测算</h3>
+          <div class="row"><span>卖方毛利率${result.rebate.applicable === false ? '' : '（含退税）'}</span><strong>${ratePct(m.gross_margin_rate)}</strong></div>
+          ${result.rebate.applicable === false ? '' : `<div class="row"><span>不含退税毛利率</span><strong>${ratePct(m.gross_margin_rate_ex_rebate)}</strong></div>`}
+          <div class="row"><span>成本加成率</span><strong>${ratePct(m.markup_rate)}</strong></div>
+          <div class="row"><span>卖方费用占报价比</span><strong>${ratePct(m.seller_cost_ratio)}</strong></div>
+          <div class="row"><span>保本报价（不含退税）</span><strong>${dec(m.breakeven_quote_ex_rebate)}</strong></div>
+          ${result.rebate.applicable === false ? '' : `<div class="row"><span>保本报价（含退税）</span><strong>${dec(m.breakeven_quote_with_rebate)}</strong></div>`}
+          ${m.has_quote_dependent_fees ? '<p class="hint block">含以报价为基数的百分比费用：保本报价按当前静态费用金额参考，报价变化时百分比费用会联动。</p>' : ''}
+        </div>
+        <div class="card buyer">
+          <h3>进口税负结构</h3>
+          <div class="row"><span>进口税费总额（双方合计）</span><strong>${dec(m.import_tax_total)}</strong></div>
+          <div class="row"><span>综合进口税负率（÷完税价）</span><strong>${ratePct(m.effective_import_tax_rate)}</strong></div>
+          <div class="row"><span>买方实付税负占总支付比</span><strong>${ratePct(m.buyer_tax_share)}</strong></div>
+          <p class="hint block">综合税负率反映关税、消费税与进口增值税合计占海关完税价格的比例；DDP 下卖方承担税款，故买方实付税负占比为 0%。</p>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderIncotermCompliance(compliance: ComplianceReview): string {
+  const p = compliance.profile;
+  const rows: [string, string][] = [
+    ['术语全称与分组', `${p.incoterm} · ${p.english_name}（${p.chinese_name}） · ${p.group} 组`],
+    ['适用运输方式', p.mode_label],
+    ['A2/B2 交货义务', p.delivery_obligation],
+    ['A3/B3 风险转移点', `${p.risk_transfer}${p.cost_risk_separated ? '（风险与费用分离）' : ''}`],
+    ['A4/B4 主运输合同', p.main_carriage],
+    ['A5/B5 货运保险义务', p.insurance_obligation],
+    ['A7/B7 出口清关', p.export_clearance],
+    ['A7/B7 进口清关与税费', p.import_clearance],
+    ['A2/A9 装卸与费用分界', p.loading_unloading],
+    ['集装箱适用性（ICC 2020）', p.container_suitable ? '适用于集装箱及多式联运货物' : `不建议用于集装箱货（ICC 建议改用 ${p.container_alternative}）`],
+  ];
+  return `
+  <section class="panel" data-report-section="incoterm-compliance">
+    <div class="panel-body">
+      <h3 class="panel-heading">Incoterms® 2020 义务对照与专业合规核查 · ${p.incoterm}</h3>
+      <p class="hint block">依据 ICC Incoterms® 2020 标准规则整理，用于商务谈判与合同复核；实际履约以双方正式书面合同条款为准。</p>
+      ${compliance.advisories.length ? `<ul class="compliance-list">${compliance.advisories.map((item) => `
+        <li class="compliance-item ${item.level === 'WARN' ? 'is-warn' : 'is-info'}" data-compliance-id="${escapeHtml(item.id)}">
+          <div class="compliance-head">
+            <span class="level ${item.level === 'WARN' ? 'warn-warn' : 'warn-info'}">${item.level === 'WARN' ? '合规提示' : '条款要点'}</span>
+            <strong>${escapeHtml(item.title)}</strong>
+            <span class="hint">${escapeHtml(item.clause)}</span>
+          </div>
+          <p>${escapeHtml(item.detail)}</p>
+          <p class="compliance-rec"><strong>实务建议：</strong>${escapeHtml(item.recommendation)}</p>
+        </li>`).join('')}</ul>` : ''}
+      <details class="evidence" data-evidence-section="incoterm-matrix-${p.incoterm}">
+        <summary>查看 ${p.incoterm} 买卖方核心义务对照表（ICC A2–A9 / B2–B9）</summary>
+        <table class="grid stackable compliance-table">
+          <tbody>
+            ${rows.map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td data-label="规则说明">${escapeHtml(value)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      </details>
     </div>
   </section>`;
 }
@@ -254,12 +342,18 @@ function renderItemDetail(result: AnalysisResult): string {
   </section>`;
 }
 
-function renderComparison(comparison: Comparison): string {
+function renderComparison(comparison: Comparison, currentIncoterm?: Incoterm, interactive = false, quantity?: Numeric, unit = ''): string {
   const bestSeller = comparison.best_seller_margin;
   const bestBuyer = comparison.best_buyer_landed;
 
   /** 每个术语一行：把"变化的维度"放在行上，行是廉价的轴，列是昂贵的轴 */
   const row = (column: ComparisonColumn): string => {
+    const isCurrent = currentIncoterm === column.incoterm;
+    const switchControl = interactive && column.available
+      ? isCurrent
+        ? '<span class="tag accent">当前</span>'
+        : `<button type="button" class="small term-switch-btn" data-action="switch-incoterm" data-incoterm="${column.incoterm}" title="切换到 ${column.incoterm} 查看完整测算">切换查看</button>`
+      : '';
     if (!column.available) {
       return `<tr class="unavailable">
         <th>${column.incoterm}</th>
@@ -267,24 +361,26 @@ function renderComparison(comparison: Comparison): string {
       </tr>`;
     }
     if (!column.feasible) {
-      return `<tr class="unavailable">
-        <th>${column.incoterm}</th>
+      return `<tr class="unavailable${isCurrent ? ' is-current-term' : ''}">
+        <th class="term">${column.incoterm}${switchControl}</th>
         <td colspan="7" data-label="说明"><span class="hint">${escapeHtml(column.infeasible_reason ?? '该基准下不可行')}</span></td>
       </tr>`;
     }
     const bestMargin = column.incoterm === bestSeller ? ' best' : '';
     const bestLanded = column.incoterm === bestBuyer ? ' best' : '';
-    return `<tr>
-      <th class="term">${column.incoterm}<small>${column.decision_ready ? '可参与排名' : '参考测算'}</small></th>
+    const metrics = column.result ? computeTradeMetrics(column.result, quantity, unit) : null;
+    const unitSuffix = metrics?.unit ? `/${escapeHtml(metrics.unit)}` : '/单位';
+    return `<tr${isCurrent ? ' class="is-current-term"' : ''}>
+      <th class="term">${column.incoterm}<small>${column.decision_ready ? '可参与排名' : '参考测算'}</small>${switchControl}</th>
       <td class="num" data-label="报价金额">${dec(column.quote_amount)}</td>
       <td class="num" data-label="承担费用">${dec(column.seller.cost_total)}</td>
       <td class="num${bestMargin}" data-label="卖方利润">
         ${sellerProfit(column.seller.margin)}
-        <small>${column.seller.margin === null ? '采购成本未知，不参与利润排名' : `不含退税 ${dec(column.seller.margin_ex_rebate)}`}</small>
+        <small>${column.seller.margin === null ? '采购成本未知，不参与利润排名' : `${metrics?.gross_margin_rate !== null && metrics?.gross_margin_rate !== undefined ? `毛利率 ${ratePct(metrics.gross_margin_rate)} · ` : ''}不含退税 ${dec(column.seller.margin_ex_rebate)}`}</small>
       </td>
       <td class="num${bestLanded}" data-label="买方总支付">
         ${dec(column.buyer.landed_cost_with_tax)}
-        <small>不含可抵扣税 ${dec(column.buyer.landed_cost_ex_deductible)}</small>
+        <small>不含可抵扣税 ${dec(column.buyer.landed_cost_ex_deductible)}${metrics?.unit_buyer_landed_with_tax !== null && metrics?.unit_buyer_landed_with_tax !== undefined ? ` · 单价 ${dec(metrics.unit_buyer_landed_with_tax)}${unitSuffix}` : ''}</small>
       </td>
       <td class="num" data-label="买方报价外费用">
         ${dec(column.buyer.additional_cost_total)}
@@ -302,7 +398,7 @@ function renderComparison(comparison: Comparison): string {
   };
 
   return `
-  <section class="panel">
+  <section class="panel" data-compare-section>
     <div class="panel-body">
       <h3 class="panel-heading">11 术语横向对比</h3>
       <div class="panel-actions" style="margin:0 0 10px">
@@ -366,7 +462,7 @@ export function renderOutputColumn(state: OutputState): string {
         <p class="hint block">引擎不会在缺数据时猜一个结果。请按提示补全输入——常见原因是缺少对应类型的汇率簿，或费用项缺少计费参数。</p>
         ${state.inputLocations?.length ? `<p class="hint">核对关联输入（入口指向面板，不自动修改字段）：</p><div class="panel-actions">${state.inputLocations.map(key => `<button data-action="locate-input" data-input-section="${key}">查看${INPUT_SECTION_LABELS[key]}</button>`).join('')}</div>` : ''}
       </div>
-    </section>${state.comparison !== null ? renderComparison(state.comparison) : ''}`;
+    </section>${state.comparison !== null ? renderComparison(state.comparison, state.currentIncoterm, state.interactive, state.quantity, state.unit) : ''}`;
   }
   if (state.result === null) {
     return '<section class="panel"><div class="panel-body"><p class="empty">暂无可显示的结果</p></div></section>';
@@ -374,16 +470,18 @@ export function renderOutputColumn(state: OutputState): string {
   return `
   ${renderDecisionCheck(state.result)}
   ${renderConceptCheck(state.result)}
+  ${state.compliance ? renderIncotermCompliance(state.compliance) : ''}
   ${renderLogistics(state.result)}
   ${renderTransportLinkAudit(state.result.transport_cost_links)}
   ${renderHero(state.result)}
   ${renderBreakdown(state.result)}
+  ${renderFinancialMetrics(state.result, state.quantity, state.unit)}
   ${renderCostCharts(state.result)}
   ${renderExplanations(state.result)}
   ${renderWarnings(state.result)}
   <div class="result-tables">
     ${renderItemDetail(state.result)}
-    ${state.comparison !== null ? renderComparison(state.comparison) : ''}
+    ${state.comparison !== null ? renderComparison(state.comparison, state.currentIncoterm ?? state.result.incoterm, state.interactive, state.quantity, state.unit) : ''}
   </div>`;
 }
 
