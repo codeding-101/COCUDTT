@@ -1512,7 +1512,7 @@ function renderApp(): void {
   const markup = `
     <div class="workspace" data-workspace-mode="${workflow.workspaceMode}" data-calculation-pending="${workflow.pendingCalculation}">
     <header class="app-bar">
-      <div class="brand">国际贸易成本<span class="sub">COCUDTT · 本地工作台</span></div>
+      <div class="brand"><svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4" stroke="#5eead4" stroke-width="1.6"/><path d="M6.5 9.5H17.5M6.5 14.5H13.5M12 9.5V17.5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="16.8" cy="15.8" r="1.7" fill="#5eead4"/></svg><div>国际贸易成本<span class="sub">COCUDTT · LOCAL ENGINE</span></div></div>
       ${renderModeSwitch(workflow.workspaceMode)}
       <div class="file-actions workspace-file-actions">
         <button type="button" class="undo-redo-btn" data-action="undo-edit" title="撤销上一步修改 (Ctrl+Z)"${midTermPanels.history.canUndo() ? '' : ' disabled'}>撤销</button>
@@ -1536,11 +1536,17 @@ function renderApp(): void {
       ${renderWorkspaceNav(workspace)}
       ${renderCaseLibraryPanel(state.dirty, uiPrompt.pendingCaseId)}
       ${renderRecentProjects(recentProjects,expandedEvidenceSections.has('recent-projects'))}
-      ${renderFormsRow(state.project,workflow.workspaceMode==='beginner')}
-      <div class="mobile-settings-entry"><button type="button" data-action="show-mobile-settings">高级设置 · 费用、汇率与税务 →</button></div>
-      ${renderInputReview(inputReviews(currentProject(),state.fxRows))}
-      ${quickCosts.render(state.project,state.result)}
-      ${renderWorkspaceSummary(workspace)}
+      <div class="workspace-cockpit">
+        <div class="cockpit-inputs">
+          ${renderFormsRow(state.project,workflow.workspaceMode==='beginner')}
+          <div class="mobile-settings-entry"><button type="button" data-action="show-mobile-settings">高级设置 · 费用、汇率与税务 →</button></div>
+          ${renderInputReview(inputReviews(currentProject(),state.fxRows))}
+          ${quickCosts.render(state.project,state.result)}
+        </div>
+        <div class="cockpit-summary">
+          ${renderWorkspaceSummary(workspace)}
+        </div>
+      </div>
       ${renderCalculationLearning(state.result,state.error)}
       <details class="panel workspace-results" data-evidence-section="full-results"${workflow.workspaceMode==='professional'&&!collapsedSections.has('full-results')?' open':''}><summary><span class="panel-title">完整计算过程与方案对比</span><span class="hint">公式、费用归属、财务比率、合规核查与来源</span></summary><div class="panel-body">
       ${renderOutputColumn({ result: state.result, comparison: state.comparison, error: state.error, inputLocations: workflow.inputLocations, interactive: true, currentIncoterm: state.project.incoterm, quantity: state.project.goods.quantity, unit: state.project.goods.unit, ...(state.result ? { compliance: reviewIncotermCompliance({ trade: toTrade(workspace.project), scenario: toScenario(workspace.project), result: state.result, taxProfile: workspace.project.tax_profile }) } : {}) })}
