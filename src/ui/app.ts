@@ -46,7 +46,7 @@ import { reviewIncotermCompliance } from '../engine/compliance-review.js';
 import { isEngineError } from '../engine/errors.js';
 import { booksToRows, fxRowsIssues, rowsToBooks, type FxRow } from './fx-rows.js';
 import { escapeHtml } from './format.js';
-import { nextCostId, renderFormsRow, renderAdvancedTradeFields, renderFxPanel, renderHsPanel, renderImportTaxPanel, renderItemsPanel, type ItemEnrichment } from './views-input.js';
+import { nextCostId, renderFormsRow, renderAdvancedTradeFields, renderExportRebatePanel, renderFxPanel, renderHsPanel, renderImportTaxPanel, renderItemsPanel, type ItemEnrichment } from './views-input.js';
 import { buildInternalSummaryText, loadWorkspaceMode, saveWorkspaceMode, renderModeSwitch, renderQuickStart, renderWorkspaceNav, renderCalculationStatus, renderWorkspaceSummary, suggestCleanNumeric, workspaceIssues, focusWorkspaceIssue, workspaceIssueElement, revealWorkspaceElement, type ReplaceMode, type WorkspaceMode, type WorkspaceResult } from './workspace.js';
 import { RECENT_PROJECTS_KEY } from '../data/recent-projects.js';
 import { RecentProjectsController } from './recent-projects-controller.js';
@@ -113,6 +113,8 @@ import { WorkbenchHistoryStack } from './history-stack.js';
 import { calculateMarineInsurance, type InsuranceClauseLevel } from '../engine/insurance-calc.js';
 import { findTradeCaseStudy } from '../data/trade-case-library.js';
 import type { AllocationBasis } from '../engine/multi-sku.js';
+import { buildExportOfferText, computeExportQuotation, EXPORT_QUOTE_TERMS, type ExportQuoteTerm } from '../engine/export-pricing.js';
+import { applyExportPricingField, renderExportPricingPanel, seedExportPricingFromProject, type ExportPricingPanelState } from './export-pricing-panel.js';
 
 interface AppState {
   project: ProjectFile;
@@ -182,6 +184,8 @@ const midTermPanels: {
   multiSkuTouched: boolean;
   variance: VarianceState;
   insurance: InsurancePanelState;
+  exportPricing: ExportPricingPanelState;
+  exportPricingTouched: boolean;
   history: WorkbenchHistoryStack;
   baselineSnapshot: { project: ProjectFile; fxRows: FxRow[] } | null;
 } = {
@@ -190,6 +194,8 @@ const midTermPanels: {
   multiSkuTouched: false,
   variance: newVarianceState(),
   insurance: seedInsuranceStateFromProject(),
+  exportPricing: seedExportPricingFromProject(),
+  exportPricingTouched: false,
   history: new WorkbenchHistoryStack(30),
   baselineSnapshot: null,
 };
@@ -201,6 +207,8 @@ function resetHistoryBaseline(): void {
     fxRows: structuredClone(state.fxRows),
   };
   midTermPanels.insurance = seedInsuranceStateFromProject(state.project);
+  midTermPanels.exportPricing = seedExportPricingFromProject(state.project);
+  midTermPanels.exportPricingTouched = false;
 }
 
 const quickCosts=new QuickCostsController();
@@ -586,6 +594,7 @@ function focusKeyOf(element: Element): string | null {
   if (dataset.multiskuField !== undefined) return `multisku:${dataset.multiskuIndex ?? ''}:${dataset.multiskuField}`;
   if (dataset.varianceField !== undefined) return `variance:${dataset.varianceField}`;
   if (dataset.insuranceField !== undefined) return `insurance:${dataset.insuranceField}`;
+  if (dataset.exportPricingField !== undefined) return `export-pricing:${dataset.exportPricingField}`;
   if (dataset.sensitivityField !== undefined) return `sensitivity:${dataset.sensitivityField}`;
   if (dataset.customerField !== undefined) return `customer:${dataset.customerField}`;
   if (dataset.evidenceOwner !== undefined && dataset.evidenceField !== undefined) {
@@ -605,7 +614,7 @@ function focusKeyOf(element: Element): string | null {
 
 function restoreFocus(key: string | null): void {
   if (key === null) return;
-  const element = Array.from(document.querySelectorAll<HTMLElement>('[data-path],[data-item],[data-fx],[data-evidence-owner],[data-contract-cost],[data-logistics-kind],[data-sensitivity-field],[data-negotiation-field],[data-multisku-field],[data-variance-field],[data-insurance-field],[data-customer-field],[data-bill-field],[data-pair-editor-field],[data-pair-copy-field],[data-pair-review-field],[data-quick-cost-field],[data-recent-field]')).find(
+  const element = Array.from(document.querySelectorAll<HTMLElement>('[data-path],[data-item],[data-fx],[data-evidence-owner],[data-contract-cost],[data-logistics-kind],[data-sensitivity-field],[data-negotiation-field],[data-multisku-field],[data-variance-field],[data-insurance-field],[data-export-pricing-field],[data-customer-field],[data-bill-field],[data-pair-editor-field],[data-pair-copy-field],[data-pair-review-field],[data-quick-cost-field],[data-recent-field]')).find(
     (candidate) => focusKeyOf(candidate) === key,
   );
   element?.focus();
@@ -670,6 +679,26 @@ function onProjectField(path: string, target: HTMLInputElement | HTMLSelectEleme
   }
   if (path === 'tax_profile.import.vatDeductibleForBuyer' && target instanceof HTMLInputElement) {
     state.project.tax_profile.import.vatDeductibleForBuyer = target.checked;
+    return;
+  }
+  if (path === 'tax_profile.export.rebate.rebateLagDays') {
+    const trimmed = target.value.trim();
+    if (trimmed === '') {
+      delete state.project.tax_profile.export.rebate.rebateLagDays;
+    } else if (/^\d+$/.test(trimmed)) {
+      state.project.tax_profile.export.rebate.rebateLagDays = Number(trimmed);
+    }
+    return;
+  }
+  if (
+    path === 'tax_profile.export.rebate.sellerFundingRate' ||
+    path === 'tax_profile.export.rebate.endingCreditBalance' ||
+    path === 'tax_profile.export.rebate.consumption_tax_rebate_rate'
+  ) {
+    const key = path.split('.').pop() as 'sellerFundingRate' | 'endingCreditBalance' | 'consumption_tax_rebate_rate';
+    const trimmed = target.value.trim();
+    if (trimmed === '') delete state.project.tax_profile.export.rebate[key];
+    else state.project.tax_profile.export.rebate[key] = trimmed;
     return;
   }
   if (path === 'anchor.kind') {
@@ -1226,6 +1255,8 @@ async function exportReport(): Promise<void> {
         multiSku: midTermPanels.multiSku,
         multiSkuTouched: midTermPanels.multiSkuTouched,
         variance: midTermPanels.variance,
+        exportPricing: midTermPanels.exportPricing,
+        exportPricingTouched: midTermPanels.exportPricingTouched,
       },
     );
     const name = safeFileName(`${project.name || 'trade-cost'}-内部测算报告`, 'html');
@@ -1514,6 +1545,7 @@ function renderApp(): void {
       <details class="panel workspace-results" data-evidence-section="full-results"${workflow.workspaceMode==='professional'&&!collapsedSections.has('full-results')?' open':''}><summary><span class="panel-title">完整计算过程与方案对比</span><span class="hint">公式、费用归属、财务比率、合规核查与来源</span></summary><div class="panel-body">
       ${renderOutputColumn({ result: state.result, comparison: state.comparison, error: state.error, inputLocations: workflow.inputLocations, interactive: true, currentIncoterm: state.project.incoterm, quantity: state.project.goods.quantity, unit: state.project.goods.unit, ...(state.result ? { compliance: reviewIncotermCompliance({ trade: toTrade(workspace.project), scenario: toScenario(workspace.project), result: state.result, taxProfile: workspace.project.tax_profile }) } : {}) })}
       ${renderSensitivityPanel(currentProject(), state.result, workflow.sensitivityControls, workflow.sensitivityAnalysis, workflow.sensitivityError)}
+      ${renderExportPricingPanel(midTermPanels.exportPricing)}
       ${renderNegotiationPanel(currentProject(), state.result, state.comparison, midTermPanels.negotiation)}
       ${renderMultiSkuPanel(midTermPanels.multiSku)}
       ${renderVariancePanel(currentProject(), state.result, midTermPanels.variance)}
@@ -1525,6 +1557,7 @@ function renderApp(): void {
       ${renderItemsPanel(state.project, enrichmentMap())}
       ${renderFxPanel(state.fxRows)}
       ${renderImportTaxPanel(state.project)}
+      ${renderExportRebatePanel(state.project)}
       ${renderHsPanel(state.project)}
       ${renderTransportLinkControls(state.project)}
       ${feeTaxWorkspace.render()}
@@ -1645,7 +1678,7 @@ function bind(): void {
   const calculationInput = (target: HTMLInputElement): boolean => target.type!=='file' &&
     (target.dataset.quickCostField==='amount'||['path','itemField','fxField','hsField','contractField','logisticsField'].some(key=>target.dataset[key]!==undefined));
   const customerText=(target:unknown):target is HTMLTextAreaElement=>typeof HTMLTextAreaElement!=='undefined'&&target instanceof HTMLTextAreaElement&&CUSTOMER_QUOTE_FIELDS.some(key=>key===target.dataset.customerField);
-  const commitsInput=(action:string):boolean=>['save','open','toggle-file-menu','show-field-help','show-quick-costs','show-cost-settings','show-full-results','show-calculation-learning','learning-target','show-mobile-settings','close-mobile-settings','locate-workspace-issue','locate-input','locate-input-review','show-onboarding','customer-view','show-project-templates','apply-calculation','switch-incoterm','quick-cost-pick','jump-section','prepare-replace','cancel-replace','copy-internal-summary','insurance-sync-project','apply-insurance-premium','prepare-case-study','cancel-case-load','toggle-negotiation-matrix','variance-fill-sample'].includes(action)||action.startsWith('mode-')||action.startsWith('recent-')||action.startsWith('fee-tax-')||action.startsWith('fee-precision-')||action.startsWith('fee-envelope-');
+  const commitsInput=(action:string):boolean=>['save','open','toggle-file-menu','show-field-help','show-quick-costs','show-cost-settings','show-full-results','show-calculation-learning','learning-target','show-mobile-settings','close-mobile-settings','locate-workspace-issue','locate-input','locate-input-review','show-onboarding','customer-view','show-project-templates','apply-calculation','switch-incoterm','quick-cost-pick','jump-section','prepare-replace','cancel-replace','copy-internal-summary','insurance-sync-project','apply-insurance-premium','prepare-case-study','cancel-case-load','toggle-negotiation-matrix','variance-fill-sample','export-pricing-seed','export-pricing-select-term','export-pricing-apply','export-pricing-copy-bi','export-pricing-copy-en'].includes(action)||action.startsWith('mode-')||action.startsWith('recent-')||action.startsWith('fee-tax-')||action.startsWith('fee-precision-')||action.startsWith('fee-envelope-');
   const isTextEditingTarget=(el:EventTarget|null):boolean=>(typeof HTMLInputElement!=='undefined'&&el instanceof HTMLInputElement)||(typeof HTMLTextAreaElement!=='undefined'&&el instanceof HTMLTextAreaElement);
   const flushInput=():void=>{
     const active=document.activeElement;
@@ -1892,6 +1925,16 @@ function bind(): void {
       }
       midTermPanels.multiSkuTouched = true;
       expandedEvidenceSections.add('multi-sku');
+      render();
+      return;
+    }
+
+    if (target.dataset.exportPricingField !== undefined) {
+      const field = target.dataset.exportPricingField;
+      const checked = target instanceof HTMLInputElement && target.type === 'checkbox' ? target.checked : undefined;
+      applyExportPricingField(midTermPanels.exportPricing, field, target.value, checked);
+      midTermPanels.exportPricingTouched = true;
+      expandedEvidenceSections.add('export-pricing');
       render();
       return;
     }
@@ -2224,6 +2267,137 @@ function bind(): void {
         render();
         break;
       }
+      case 'export-pricing-seed': {
+        midTermPanels.exportPricing = seedExportPricingFromProject(currentProject());
+        midTermPanels.exportPricing.notice = '已从当前项目载入货量、汇率与费用，请按实际箱规与退税率微调。';
+        midTermPanels.exportPricingTouched = true;
+        expandedEvidenceSections.add('export-pricing');
+        render();
+        break;
+      }
+      case 'export-pricing-select-term': {
+        const term = target.dataset.term;
+        if (term && (EXPORT_QUOTE_TERMS as readonly string[]).includes(term)) {
+          midTermPanels.exportPricing.selected_term = term as ExportQuoteTerm;
+          midTermPanels.exportPricing.notice = null;
+          midTermPanels.exportPricingTouched = true;
+          expandedEvidenceSections.add('export-pricing');
+          render();
+        }
+        break;
+      }
+      case 'export-pricing-apply': {
+        const inp = midTermPanels.exportPricing.input;
+        const calc = computeExportQuotation(inp);
+        const row = calc.rows.find((r) => r.incoterm === midTermPanels.exportPricing.selected_term);
+        if (calc.error !== null || !row) break;
+        state.project.incoterm = row.incoterm;
+        state.project.base_currency = 'CNY';
+        state.project.tax_profile.import.calculationMode = 'LEGACY';
+        state.project.export_date ??= new Date().toISOString().slice(0, 10);
+        if (inp.product_name.trim()) state.project.goods.name = inp.product_name.trim();
+        state.project.goods.quantity = calc.packing.quantity.toFixed();
+        if (inp.unit_label.trim()) state.project.goods.unit = inp.unit_label.trim();
+        state.project.goods.seller_goods_cost = { amount: calc.purchase_total_cny.toFixed(2), currency: 'CNY' };
+        const goodsValForeign = row.fob_foreign.gt(0) ? row.fob_foreign : row.quote_total_foreign;
+        state.project.goods.trade_value = { amount: goodsValForeign.toFixed(2), currency: inp.quote_currency };
+        state.project.quote = {
+          ...state.project.quote,
+          amount: row.quote_total_foreign.toFixed(2),
+          currency: inp.quote_currency,
+          fx_type: 'CONTRACT',
+          ...(inp.named_place.trim() ? { named_place: inp.named_place.trim() } : {}),
+        };
+        const vatDec = d(String(inp.vat_rate_pct || '0').trim() || '0').div(100);
+        const rebateDec = calc.effective_rebate_rate_pct.div(100);
+        const lagStr = String(inp.rebate_lag_days ?? '').trim();
+        const fundStr = String(inp.funding_rate_pct ?? '').trim();
+        state.project.tax_profile.export.rebate = {
+          ...state.project.tax_profile.export.rebate,
+          entityType: inp.entity_type,
+          vatRates: { ...state.project.tax_profile.export.rebate.vatRates, fallback: vatDec.toString() },
+          rebateRates: { ...state.project.tax_profile.export.rebate.rebateRates, fallback: rebateDec.toString() },
+        };
+        if (/^\d+$/.test(lagStr) && Number(lagStr) > 0) {
+          state.project.tax_profile.export.rebate.rebateLagDays = Number(lagStr);
+        } else {
+          delete state.project.tax_profile.export.rebate.rebateLagDays;
+        }
+        if (/^\d+(\.\d+)?$/.test(fundStr) && d(fundStr).gt(0)) {
+          state.project.tax_profile.export.rebate.sellerFundingRate = d(fundStr).div(100).toString();
+        } else {
+          delete state.project.tax_profile.export.rebate.sellerFundingRate;
+        }
+        // 同步更新货值、运费与保险费项（若存在）
+        const goodsItem = state.project.items.find((i) => i.is_goods_value);
+        if (goodsItem) {
+          goodsItem.amount = goodsValForeign.toFixed(2);
+          goodsItem.currency = inp.quote_currency;
+        }
+        const freightItem = state.project.items.find((i) => i.source === 'USER' && i.cost_category === 'MAIN_CARRIAGE' && !i.is_goods_value);
+        if (freightItem && calc.intl_freight_cny.gt(0)) {
+          freightItem.amount = (inp.intl_freight_currency === 'CNY' ? calc.intl_freight_cny : d(String(inp.intl_freight_amount))).toFixed(2);
+          freightItem.currency = inp.intl_freight_currency;
+        }
+        const insItem = state.project.items.find((i) => i.source === 'USER' && i.cost_category === 'INSURANCE' && !i.is_goods_value);
+        if (insItem && row.insurance_foreign.gt(0)) {
+          insItem.amount = row.insurance_foreign.toFixed(2);
+          insItem.currency = inp.quote_currency;
+        }
+        // 同步商业/合同汇率
+        if (inp.quote_currency !== 'CNY') {
+          const fxHit = state.fxRows.find((r) => r.type === 'CONTRACT' && r.from === inp.quote_currency && r.to === 'CNY');
+          if (fxHit) {
+            fxHit.rate = calc.fx_rate.toString();
+          } else {
+            state.fxRows.push({
+              row_id: `fx-export-${Date.now()}`,
+              type: 'CONTRACT',
+              date: state.project.export_date,
+              from: inp.quote_currency,
+              to: 'CNY',
+              rate: calc.fx_rate.toString(),
+            });
+          }
+        }
+        midTermPanels.exportPricing.notice = `已将 ${row.incoterm} 建议总价 ${row.quote_total_foreign.toFixed(2)} ${inp.quote_currency}（单价 ${row.quote_unit_foreign.toFixed(2)} ${inp.quote_currency}/${inp.unit_label || 'PCS'}）与出口退税参数同步到主工作台（可按撤销还原）。`;
+        midTermPanels.exportPricingTouched = true;
+        state.status = `已同步 ${row.incoterm} 出口报价至主工作台（可按 Ctrl+Z 撤销）`;
+        state.statusLevel = 'info';
+        expandedEvidenceSections.add('export-pricing');
+        commit();
+        break;
+      }
+      case 'export-pricing-copy-bi':
+      case 'export-pricing-copy-en': {
+        const lang = action === 'export-pricing-copy-en' ? 'en' : 'bilingual';
+        midTermPanels.exportPricing.offer_lang = lang;
+        const inp = midTermPanels.exportPricing.input;
+        const calc = computeExportQuotation(inp);
+        const row = calc.rows.find((r) => r.incoterm === midTermPanels.exportPricing.selected_term);
+        if (calc.error !== null || !row) break;
+        const offerText = buildExportOfferText(inp, row, calc.packing, lang);
+        const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+        expandedEvidenceSections.add('export-pricing');
+        if (clip && typeof clip.writeText === 'function') {
+          void clip
+            .writeText(offerText)
+            .then(() => {
+              midTermPanels.exportPricing.notice = `已复制${lang === 'en' ? '纯英文' : '中英双语'} ${row.incoterm} 公开报价单到剪贴板（不含任何内部成本、退税或毛利）。`;
+              state.status = `已复制 ${row.incoterm} 客户公开报价文案`;
+              state.statusLevel = 'info';
+              render();
+            })
+            .catch(() => {
+              midTermPanels.exportPricing.notice = '浏览器拒绝自动写入剪贴板，请直接选中下方预览框文字复制。';
+              render();
+            });
+        } else {
+          midTermPanels.exportPricing.notice = '当前环境不支持一键剪贴板，请直接选中下方预览框文字复制。';
+          render();
+        }
+        break;
+      }
       case 'apply-insurance-premium': {
         const item = findEditableInsuranceItem(state.project, midTermPanels.insurance.currency);
         if (!item) break;
@@ -2286,7 +2460,7 @@ function bind(): void {
           render();
           const el = document.querySelector<HTMLElement>('[data-compare-section]') ?? document.querySelector<HTMLElement>('[data-evidence-section="full-results"] > summary');
           if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-        } else if (dest === 'negotiation' || dest === 'multi-sku' || dest === 'variance' || dest === 'insurance') {
+        } else if (dest === 'export-pricing' || dest === 'negotiation' || dest === 'multi-sku' || dest === 'variance' || dest === 'insurance') {
           mobileSettings.dismiss(false);
           const sectionKey = dest === 'variance' ? 'variance-review' : dest === 'insurance' ? 'insurance-calc' : dest;
           expandedEvidenceSections.add('full-results');

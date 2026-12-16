@@ -17,12 +17,15 @@ import{renderCalculationAssumptions}from'./calculation-assumptions.js';
 import { renderNegotiationPanel, type NegotiationState } from './negotiation-panel.js';
 import { renderMultiSkuPanel, type MultiSkuState } from './multi-sku-panel.js';
 import { renderVariancePanel, type VarianceState } from './variance-panel.js';
+import { renderExportPricingPanel, type ExportPricingPanelState } from './export-pricing-panel.js';
 
 export interface MidTermReportContext {
   negotiation?: NegotiationState;
   multiSku?: MultiSkuState;
   multiSkuTouched?: boolean;
   variance?: VarianceState;
+  exportPricing?: ExportPricingPanelState;
+  exportPricingTouched?: boolean;
 }
 
 /** 每次重新计算并生成独立HTML字符串，不保留可被后续编辑改变的引用。 */
@@ -84,8 +87,11 @@ export function createProjectReport(
     if (midTerm.multiSku && midTerm.multiSkuTouched) {
       parts.push(renderMultiSkuPanel(midTerm.multiSku).replace(/<details([^>]*)>/g, '<details$1 open>'));
     }
+    if (midTerm.exportPricing && midTerm.exportPricingTouched) {
+      parts.push(renderExportPricingPanel(midTerm.exportPricing).replace(/<details([^>]*)>/g, '<details$1 open>'));
+    }
     if (parts.length > 0) {
-      midTermHtml = `<section class="panel" data-report-section="midterm-workbench"><div class="panel-body"><h2>内部扩展工作区快照（谈判底牌 / 多品目 / 实付复盘）</h2><p class="hint">以下快照来自生成报告时的内部工作区状态，仅供内部归档复盘，不写入项目 JSON 或客户报价。</p>${parts.join('')}</div></section>`;
+      midTermHtml = `<section class="panel" data-report-section="midterm-workbench"><div class="panel-body"><h2>内部扩展工作区快照（出口核价 / 谈判底牌 / 多品目 / 实付复盘）</h2><p class="hint">以下快照来自生成报告时的内部工作区状态，仅供内部归档复盘，不写入项目 JSON 或客户报价。</p>${parts.join('')}</div></section>`;
     }
   }
   return `<!doctype html>

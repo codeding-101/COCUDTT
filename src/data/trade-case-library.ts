@@ -131,6 +131,84 @@ export const TRADE_CASE_STUDIES: readonly TradeCaseStudy[] = [
       return p;
     },
   },
+  {
+    id: 'cn-export-cif-rebate',
+    badge: '中国出口退税报价',
+    title: '中国外贸出口整柜（40HQ）CIF 含 13% 退税与换汇成本核价',
+    incoterm_focus: 'CIF / FOB',
+    scenario_summary: '外贸公司向国内工厂含税采购 15,000 件全棉针织服装（750 箱装 1×40HQ），以 L/C + CIF 报美元价，需同步核算 13% 出口退税、退税账期资金占用、110% 循环保费与出口换汇成本。',
+    learning_points: [
+      '在「财务比率与单位经济」及摘要卡片查看「出口换汇成本（CNY/USD）」并与结汇汇率 7.15 对比盈利安全边际',
+      '在高级设置「中国出口退税配置」中切换外贸企业（免退税）与生产企业（免抵退税），或将退税率改 0 观察无专票影响',
+      '展开「中国出口正向报价与装柜核价」一键按目标毛利反推 EXW/FCA/FOB/CFR/CIF/CIP/DDP 报价并生成英文发盘邮件',
+    ],
+    recommended_checks: '载入后请查看「出口换汇成本」并点击快捷导航「出口核价」',
+    build: () => {
+      const p = sampleProjectFile();
+      p.name = '实战案例：中国出口整柜 CIF 含 13% 退税核价';
+      p.incoterm = 'CIF';
+      p.carriage_mode = 'SEA';
+      p.base_currency = 'CNY';
+      p.export_date = '2026-09-15';
+      p.tax_profile.import.calculationMode = 'LEGACY';
+      p.tax_profile.export.rebate = {
+        entityType: 'TRADING',
+        vatRates: { fallback: '0.13' },
+        rebateRates: { fallback: '0.13' },
+        rebateLagDays: 60,
+        sellerFundingRate: '0.045',
+      };
+      p.goods.name = '全棉针织服装（750 箱 / 1×40HQ）';
+      p.goods.quantity = '15000';
+      p.goods.unit = 'PCS';
+      p.goods.tax_key = '6109100022';
+      p.goods.trade_value = { amount: '98500', currency: 'USD' };
+      p.goods.seller_goods_cost = { amount: '600000', currency: 'CNY' };
+      p.quote = { amount: '102650', currency: 'USD', fx_type: 'CONTRACT', fx_date: '2026-09-15', named_place: 'Toronto Port' };
+      p.fx_books = [
+        {
+          id: 'fx-contract',
+          name: '商业结汇汇率',
+          type: 'CONTRACT',
+          date: '2026-09-01',
+          rates: { 'USD/CNY': '7.1500' },
+        },
+        {
+          id: 'fx-customs',
+          name: '海关适用汇率 2026-09',
+          type: 'CUSTOMS',
+          date: '2026-09-15',
+          valid_from: '2026-09-01',
+          valid_to: '2026-09-30',
+          rates: { 'USD/CNY': '7.1200' },
+        },
+      ];
+      p.items = [
+        { ...p.items[0]!, amount: '98500' },
+        { ...p.items[1]!, cost_name: '国际海运费（40HQ）', amount: '3800' },
+        { ...p.items[2]!, cost_name: '货运保险费（110% 投保）', amount: '350' },
+        {
+          cost_id: 'domestic-export-pack',
+          cost_name: '国内拖车、报关、商检与港杂费',
+          cost_category: 'ORIGIN_TERMINAL',
+          trade_node: 'ORIGIN_TERMINAL',
+          pricing_method: 'FIXED',
+          amount: '12800',
+          currency: 'CNY',
+          fx_type: 'CONTRACT',
+          base_currency: 'CNY',
+          tax_included: false,
+          responsibility: 'SELLER',
+          responsibility_source: 'USER_OVERRIDE',
+          included_in_quoted_price: true,
+          is_custom: true,
+          source: 'USER',
+        },
+      ];
+      p.facts = { ...p.facts, loading_mode: 'FCL' };
+      return p;
+    },
+  },
 ];
 
 export function findTradeCaseStudy(id: string): TradeCaseStudy | undefined {

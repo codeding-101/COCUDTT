@@ -160,6 +160,8 @@ function renderFinancialMetrics(result: AnalysisResult, quantity?: Numeric, unit
           <div class="row"><span>卖方费用占报价比</span><strong>${ratePct(m.seller_cost_ratio)}</strong></div>
           <div class="row"><span>保本报价（不含退税）</span><strong>${dec(m.breakeven_quote_ex_rebate)}</strong></div>
           ${result.rebate.applicable === false ? '' : `<div class="row"><span>保本报价（含退税）</span><strong>${dec(m.breakeven_quote_with_rebate)}</strong></div>`}
+          ${m.export_fx_cost !== null && m.export_fx_currency !== null ? `<div class="row"><span>出口换汇成本（${escapeHtml(m.base_currency)}/${escapeHtml(m.export_fx_currency)}）</span><strong>${m.export_fx_cost.toFixed(4)}</strong></div>` : ''}
+          ${m.export_fx_spread !== null && m.export_fx_rate !== null && m.export_fx_currency !== null ? `<div class="row"><span>汇兑盈亏边际（结汇 ${m.export_fx_rate.toFixed(4)}）</span><strong>${m.export_fx_spread.gte(0) ? '+' : ''}${m.export_fx_spread.toFixed(4)} ${escapeHtml(m.base_currency)}/${escapeHtml(m.export_fx_currency)}</strong></div>` : ''}
           ${m.has_quote_dependent_fees ? '<p class="hint block">含以报价为基数的百分比费用：保本报价按当前静态费用金额参考，报价变化时百分比费用会联动。</p>' : ''}
         </div>
         <div class="card buyer">

@@ -1162,7 +1162,7 @@ table.compare tr.is-current-term th.term { border-left: 3px solid var(--accent);
   margin: 14px 0;
   box-shadow: 0 1px 2px rgba(22, 24, 29, 0.04);
 }
-.kpi-card {
+.kpi-card, .kpi-cell {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1172,6 +1172,9 @@ table.compare tr.is-current-term th.term { border-left: 3px solid var(--accent);
   background: #ffffff;
   box-shadow: none;
 }
+.kpi-cell > span { font-size: 11px; font-weight: 600; color: #72757c; letter-spacing: 0.02em; }
+.kpi-cell > strong { font-size: 19px; font-weight: 700; color: #131c27; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.kpi-cell > small { font-size: 11.5px; color: #52565e; line-height: 1.45; }
 .kpi-label { font-size: 11px; font-weight: 600; color: #72757c; letter-spacing: 0.02em; }
 .kpi-value { font-size: 19px; font-weight: 700; color: #131c27; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .kpi-sub { font-size: 11.5px; color: #52565e; line-height: 1.45; }
@@ -1245,6 +1248,16 @@ table.grid thead th { background:#f6f5f0; color:#2b3038; border-bottom:1px solid
 table.grid tbody tr:hover { background:#faf9f5; }
 table.compare tr.is-current-term { background:#f5f4ee; }
 table.compare tr.is-current-term th.term { border-left:3px solid #131c27; color:#131c27; }
+.table-wrap { width:100%; overflow-x:auto; margin:10px 0; }
+.data-table { width:100%; border-collapse:collapse; font-size:12.5px; background:#ffffff; border:1px solid #d7d3c8; border-radius:6px; overflow:hidden; }
+.data-table th, .data-table td { padding:9px 11px; border-bottom:1px solid #eceae2; text-align:left; font-variant-numeric:tabular-nums; }
+.data-table th.num, .data-table td.num { text-align:right; white-space:nowrap; }
+.data-table thead th { background:#f6f5f0; color:#2b3038; font-weight:600; border-bottom:1px solid #d7d3c8; }
+.data-table tbody tr:hover { background:#faf9f5; }
+.data-table tbody tr.current-term { background:#f3f5f0; }
+.data-table tbody tr.current-term td:first-child { border-left:3px solid #131c27; color:#131c27; }
+.inline-warnings { margin:10px 0; padding:10px 14px 10px 28px; background:#fcf8ed; border:1px solid #e4d3a7; border-left:3px solid #92540c; border-radius:6px; color:#6b3e0a; font-size:12.5px; line-height:1.65; }
+.export-offer-preview { margin:12px 0; padding:14px 16px; background:#faf9f5; border:1px solid #d7d3c8; border-left:3px solid #131c27; border-radius:6px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; line-height:1.7; color:#16181d; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media print {
   body { background:#fff !important; }
   .workspace-nav, .undo-redo-btn { display:none !important; }

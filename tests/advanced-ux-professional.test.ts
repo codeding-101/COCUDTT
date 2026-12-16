@@ -62,8 +62,8 @@ describe('专业性增强 · CIF / CIP 110% 加成循环保费精确计算器', 
 });
 
 describe('专业性与教学增强 · 外贸实战沙盘案例库', () => {
-  it('全部 4 套实战沙盘通过结构校验并可完整计算，且精准触发对应 ICC 2020 合规提醒', () => {
-    expect(TRADE_CASE_STUDIES).toHaveLength(4);
+  it('全部实战沙盘通过结构校验并可完整计算，且精准触发对应 ICC 2020 合规提醒', () => {
+    expect(TRADE_CASE_STUDIES).toHaveLength(5);
     for (const study of TRADE_CASE_STUDIES) {
       const project = study.build();
       expect(() => validateProjectStructure(project)).not.toThrow();

@@ -467,6 +467,42 @@ export function renderImportTaxPanel(project: ProjectFile): string {
   return panel('import-tax', '进口税务口径', china ? '中国一般贸易进口' : '请核对适用范围', body, china);
 }
 
+export function renderExportRebatePanel(project: ProjectFile): string {
+  const chinaImport = project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE';
+  const rebate = project.tax_profile.export.rebate;
+  const isManufacturer = rebate.entityType === 'MANUFACTURER';
+  const body = `
+    ${chinaImport ? '<p class="hint block">当前项目处于「中国一般贸易进口」模式，中国出口退税不适用。若需测算中国出口报价与退税，请在上方进口税务口径将测算口径切换为「原有交易成本测算（含中国出口退税）」，或使用下方「出口报价与装柜核价」工作区。</p>' : ''}
+    <div class="field-grid">
+      <label class="field">出口退税主体
+        <select data-path="tax_profile.export.rebate.entityType">
+          <option value="TRADING"${!isManufacturer ? ' selected' : ''}>外贸企业（免退税 · 按含税采购专票计退）</option>
+          <option value="MANUFACTURER"${isManufacturer ? ' selected' : ''}>生产企业（免抵退税 · 按出口 FOB 离岸价计退）</option>
+        </select>
+      </label>
+      <label class="field">增值税征税率（如 0.13）
+        <input type="text" inputmode="decimal" value="${escapeHtml(String(rebate.vatRates.fallback))}" data-path="tax_profile.export.rebate.vatRates.fallback" placeholder="0.13" />
+      </label>
+      <label class="field">出口退税率（无专票/取消退税填 0）
+        <input type="text" inputmode="decimal" value="${escapeHtml(String(rebate.rebateRates.fallback))}" data-path="tax_profile.export.rebate.rebateRates.fallback" placeholder="0.13" />
+      </label>
+      <label class="field">退税到账周期（天，留空不计资金占用）
+        <input type="text" inputmode="numeric" value="${escapeHtml(rebate.rebateLagDays !== undefined ? String(rebate.rebateLagDays) : '')}" data-path="tax_profile.export.rebate.rebateLagDays" placeholder="例如 60" />
+      </label>
+      <label class="field">卖方年化资金成本率（启用周期时填写）
+        <input type="text" inputmode="decimal" value="${escapeHtml(rebate.sellerFundingRate !== undefined ? String(rebate.sellerFundingRate) : '')}" data-path="tax_profile.export.rebate.sellerFundingRate" placeholder="例如 0.045" />
+      </label>
+      <label class="field">生产企业期末留抵税额（留空按理论上限）
+        <input type="text" inputmode="decimal" value="${escapeHtml(rebate.endingCreditBalance !== undefined ? String(rebate.endingCreditBalance) : '')}" data-path="tax_profile.export.rebate.endingCreditBalance" placeholder="可留空" />
+      </label>
+      <label class="field">出口消费税退税率（应税消费品填写）
+        <input type="text" inputmode="decimal" value="${escapeHtml(rebate.consumption_tax_rebate_rate !== undefined ? String(rebate.consumption_tax_rebate_rate) : '')}" data-path="tax_profile.export.rebate.consumption_tax_rebate_rate" placeholder="可留空" />
+      </label>
+    </div>
+    <p class="hint block">外贸企业「免退税」按含税采购成本 ÷ (1 + 征税率) × 退税率计算；生产企业「免抵退税」按还原后的 FOB 离岸价计退，征退税率差计入不得免征和抵扣税额转成本。若未取得合法有效增值税专用发票，请将退税率设为 0。</p>`;
+  return panel('export-rebate', '中国出口退税配置', chinaImport ? '中国进口模式不适用' : (isManufacturer ? '生产企业 · 免抵退税' : '外贸企业 · 免退税'), body, !chinaImport);
+}
+
 export function renderFxPanel(fxRows: readonly FxRow[]): string {
   const body = `
     <div class="fx-list">

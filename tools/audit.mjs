@@ -120,6 +120,21 @@ for (const [attr, label, marker] of [
     if (!block.includes(`'${field}'`)) problems.push(`[${label}未处理] ${field} 没有对应处理分支`);
   }
 }
+{
+  const exportPricingUi = read(join(root, 'src/ui/export-pricing-panel.ts'));
+  const exportPricingFields = matchAll(exportPricingUi, /data-export-pricing-field="([a-z_]+)"/g);
+  if (!appTs.includes('if (target.dataset.exportPricingField !== undefined)')) {
+    problems.push('[出口核价字段未处理] app.ts 缺少 data-export-pricing-field 分支');
+  }
+  const applyFnStart = exportPricingUi.indexOf('export function applyExportPricingField(');
+  const applyFnEnd = exportPricingUi.indexOf('function renderPackingStrip(', applyFnStart);
+  const applyFnBlock = applyFnStart >= 0 && applyFnEnd > applyFnStart ? exportPricingUi.slice(applyFnStart, applyFnEnd) : '';
+  for (const field of exportPricingFields) {
+    if (!applyFnBlock.includes(`'${field}'`)) {
+      problems.push(`[出口核价字段未处理] ${field} 未在 applyExportPricingField 中处理`);
+    }
+  }
+}
 const contractFields = matchAll(uiText, /data-contract-field="([a-z_]+)"/g);
 const settlementFields = new Set([
   ...matchAll(uiText, /data-settlement-field="([a-z_]+)"/g),
@@ -216,6 +231,13 @@ const projectPaths = new Set([
   'tax_profile.import.vatDeductibleForBuyer',
   'route.export_country', 'route.import_country', 'route.origin_country', 'route.customs_regime',
   'tax_profile.import.eligibility.agreement_name', 'tax_profile.import.eligibility.vat_taxpayer', 'tax_profile.import.eligibility.vat_use',
+  'tax_profile.export.rebate.entityType',
+  'tax_profile.export.rebate.vatRates.fallback',
+  'tax_profile.export.rebate.rebateRates.fallback',
+  'tax_profile.export.rebate.rebateLagDays',
+  'tax_profile.export.rebate.sellerFundingRate',
+  'tax_profile.export.rebate.endingCreditBalance',
+  'tax_profile.export.rebate.consumption_tax_rebate_rate',
 ]);
 for (const path of matchAll(uiText, /data-path="([^"]+)"/g)) {
   if (!projectPaths.has(path)) problems.push(`[路径可疑] data-path="${path}" 不在已知的项目字段清单里，确认它真的存在`);

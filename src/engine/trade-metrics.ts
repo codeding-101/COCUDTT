@@ -40,6 +40,16 @@ export interface TradeMetrics {
   effective_import_tax_rate: Decimal | null;
   /** 买方实付税费占总支付比 = 买方承担进口税费 ÷ 买方总支付 */
   buyer_tax_share: Decimal | null;
+  /** 出口报价外币（仅在出口退税适用且报价币种与核算币种不同时有效） */
+  export_fx_currency: CurrencyCode | null;
+  /** 还原离岸价 FOB 外汇净收入（原币） */
+  export_fob_foreign: Decimal | null;
+  /** 出口换汇成本（本币 / 1 单位外币）= (采购成本 + 出口侧国内净费用 − 出口退税 + 资金占用) ÷ FOB 外汇净收入 */
+  export_fx_cost: Decimal | null;
+  /** 报价所采用的商业结汇汇率（本币 / 1 单位外币） */
+  export_fx_rate: Decimal | null;
+  /** 汇兑安全边际 = 结汇汇率 − 出口换汇成本（>0 表示每收汇 1 单位外币净赚本币） */
+  export_fx_spread: Decimal | null;
 }
 
 function parsePositiveQuantity(quantity: Numeric | undefined): Decimal | null {
@@ -107,6 +117,35 @@ export function computeTradeMetrics(
     ? div(buyerTaxTotal, b.landed_cost_with_tax)
     : null;
 
+  let export_fx_currency: CurrencyCode | null = null;
+  let export_fob_foreign: Decimal | null = null;
+  let export_fx_cost: Decimal | null = null;
+  let export_fx_rate: Decimal | null = null;
+  let export_fx_spread: Decimal | null = null;
+
+  if (
+    result.rebate.applicable !== false &&
+    s.goods_cost !== null &&
+    result.quote_fx !== undefined &&
+    result.quote_fx.currency !== result.base_currency &&
+    result.quote_fx.rate.gt(0) &&
+    result.rebate.fob_value.gt(0)
+  ) {
+    export_fx_currency = result.quote_fx.currency;
+    export_fx_rate = result.quote_fx.rate;
+    // 使用完整 decimal.js 精度保留恒等式：(export_fx_rate - export_fx_cost) * export_fob_foreign === seller.margin
+    export_fob_foreign = result.rebate.fob_value.div(result.quote_fx.rate);
+    if (export_fob_foreign.gt(0)) {
+      const postQuoteDiff = s.revenue.minus(result.rebate.fob_value);
+      const exportNetCostBase = s.goods_cost
+        .plus(s.cost_total.minus(postQuoteDiff))
+        .minus(s.rebate_total)
+        .plus(s.rebate_lag_cost);
+      export_fx_cost = exportNetCostBase.div(export_fob_foreign);
+      export_fx_spread = export_fx_rate.minus(export_fx_cost);
+    }
+  }
+
   return {
     quantity: qty,
     unit: unit.trim(),
@@ -125,5 +164,10 @@ export function computeTradeMetrics(
     import_tax_total,
     effective_import_tax_rate,
     buyer_tax_share,
+    export_fx_currency,
+    export_fob_foreign,
+    export_fx_cost,
+    export_fx_rate,
+    export_fx_spread,
   };
 }

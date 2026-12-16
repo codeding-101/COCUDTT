@@ -89,6 +89,8 @@ export interface AnalysisResult {
   seller: SellerSummary;
   buyer: BuyerSummary;
   rebate: RebateResult;
+  /** 报价币种与商业解析汇率（用于出口换汇成本等外币衍生指标） */
+  quote_fx?: { currency: CurrencyCode; rate: Decimal; amount: Decimal };
   import_tax: ImportTaxResult;
   dutiable_value: { value: Decimal; components: DutiableComponent[] };
   risk: RiskResult;
@@ -504,6 +506,11 @@ export function analyze(input: AnalysisInput): AnalysisResult {
     seller: aggregated.seller,
     buyer: aggregated.buyer,
     rebate,
+    quote_fx: {
+      currency: scenario.quote.currency,
+      rate: quoteFx.rate,
+      amount: d(scenario.quote.amount),
+    },
     import_tax: importTax,
     dutiable_value: { value: dutiableValue, components: dutiableComponents },
     risk: reviewed.risk,
