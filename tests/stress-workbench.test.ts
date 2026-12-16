@@ -16,6 +16,17 @@ import { createInternalWorkbook } from '../src/ui/workbook-export.js';
 import { newNegotiationState } from '../src/ui/negotiation-panel.js';
 import { newMultiSkuState } from '../src/ui/multi-sku-panel.js';
 import { newVarianceState } from '../src/ui/variance-panel.js';
+import {
+  buildExportOfferText,
+  computeExportQuotation,
+  computePackingSummary,
+  EXPORT_QUOTE_TERMS,
+} from '../src/engine/export-pricing.js';
+import {
+  defaultExportPricingInput,
+  renderExportPricingPanel,
+  seedExportPricingFromProject,
+} from '../src/ui/export-pricing-panel.js';
 import { WorkbenchHistoryStack } from '../src/ui/history-stack.js';
 import { booksToRows } from '../src/ui/fx-rows.js';
 import { VIRTUAL_FX_BOOKS, VIRTUAL_TAX_PROFILE, VIRTUAL_TRADE } from './fixtures/virtual-trade.js';
@@ -512,25 +523,44 @@ describe('全系统压力测试 · 6. app.ts 高频交互连击稳定性', () =>
     listeners.get('click')!({ target: btn });
   }
 
-  it('连续 40 次高频工作台交互连击（案例切换、术语切换、撤销/重做、5×5热力矩阵、多品目增行、实付对账）零异常崩溃', async () => {
+  it('连续 60+ 次高频工作台交互连击（5案例、10术语、出口核价同步与退税切换、撤销/重做、5×5矩阵、多品目、实付对账）零异常崩溃', async () => {
     const app = await import('../src/ui/app.js');
     app.start();
 
+    const fireChange = (el: InputStub | SelectStub) => {
+      listeners.get('change')!({ target: el });
+    };
+
     const terms = ['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
     const elapsed = ms(() => {
-      // 1. 依次载入全部 4 套实战案例
+      // 1. 依次载入全部 5 套实战案例（含中国出口整柜退税案例）
       for (const study of TRADE_CASE_STUDIES) {
         clickAction('load-case-study', { caseId: study.id });
         expect(html).not.toContain('无法继续显示页面');
       }
-      // 2. 连续切换 10 个贸易术语
+      // 2. 切换出口退税主体与账期，再在出口核价面板连续切换 7 术语并同步主工作台
+      const entitySel = new SelectStub();
+      entitySel.dataset = { path: 'tax_profile.export.rebate.entityType' };
+      entitySel.value = 'MANUFACTURER';
+      fireChange(entitySel);
+      entitySel.value = 'TRADING';
+      fireChange(entitySel);
+
+      for (const et of EXPORT_QUOTE_TERMS) {
+        clickAction('export-pricing-select-term', { term: et });
+      }
+      clickAction('export-pricing-apply');
+      clickAction('export-pricing-copy-en');
+      clickAction('export-pricing-copy-bi');
+
+      // 3. 连续切换 10 个贸易术语
       for (const t of terms) {
         clickAction('switch-incoterm', { incoterm: t });
       }
-      // 3. 连续 10 步撤销 + 10 步重做
+      // 4. 连续 10 步撤销 + 10 步重做
       for (let i = 0; i < 10; i += 1) clickAction('undo-edit');
       for (let i = 0; i < 10; i += 1) clickAction('redo-edit');
-      // 4. 开启 5×5 热力矩阵 + 连加 5 行多品目 + 填入并清空实付
+      // 5. 开启 5×5 热力矩阵 + 连加 5 行多品目 + 填入并清空实付
       clickAction('toggle-negotiation-matrix');
       for (let i = 0; i < 5; i += 1) clickAction('multisku-add-line');
       clickAction('variance-fill-sample');
@@ -539,8 +569,194 @@ describe('全系统压力测试 · 6. app.ts 高频交互连击稳定性', () =>
 
     expect(html).toContain('data-two-way-matrix');
     expect(html).toContain('整票合计（7 品目）');
+    expect(html).toContain('中国出口正向报价与装柜核价');
     expect(html).not.toContain('无法继续显示页面');
-    console.log(`    [STRESS] 40+ 次真实 UI 交互连击（含 4 案例 + 10 术语 + 20 步撤回重做 + 25 格矩阵）：${elapsed.toFixed(1)} ms`);
-    expect(elapsed).toBeLessThan(6000);
+    console.log(`    [STRESS] 60+ 次真实 UI 交互连击（含 5 案例 + 出口核价同步 + 10 术语 + 20 步撤回重做 + 25 格矩阵）：${elapsed.toFixed(1)} ms`);
+    expect(elapsed).toBeLessThan(8000);
+  });
+});
+
+describe('全系统压力测试 · 7. 中国出口正向报价、退税极限矩阵与发盘安全抗压', () => {
+  it('288 组极端参数 × 7 术语（2,016 方案）闭式求解：毛利率、换汇成本恒等式与 110% 保费零漂移', () => {
+    const entities = ['TRADING', 'MANUFACTURER'] as const;
+    const invoices = [true, false] as const;
+    const prices = ['0.01', '800', '9999999.99'];
+    const margins = ['0', '15.5', '45', '75'];
+    const rebates = ['0', '9', '13'];
+    const feeCombos = [
+      { bank: '0', comm: '0', ins: '0.05' },
+      { bank: '1.5', comm: '5', ins: '3.5' },
+    ];
+
+    let scenariosChecked = 0;
+    const base = defaultExportPricingInput();
+    const elapsed = ms(() => {
+      for (const entity_type of entities) {
+        for (const has_vat_invoice of invoices) {
+          for (const purchase_price_cny of prices) {
+            for (const target_margin_pct of margins) {
+              for (const rebate_rate_pct of rebates) {
+                for (const fc of feeCombos) {
+                  const res = computeExportQuotation({
+                    ...base,
+                    entity_type,
+                    has_vat_invoice,
+                    purchase_price_cny,
+                    target_margin_pct,
+                    rebate_rate_pct,
+                    bank_fee_pct: fc.bank,
+                    commission_pct: fc.comm,
+                    insurance_rate_pct: fc.ins,
+                  });
+                  expect(res.error).toBeNull();
+                  expect(res.rows).toHaveLength(7);
+
+                  const expectedMargin = d(target_margin_pct);
+                  for (const row of res.rows) {
+                    // 1. 目标毛利率零漂移（误差 < 0.0001%）
+                    expect(row.margin_pct.minus(expectedMargin).abs().lt('0.0001')).toBe(true);
+                    // 2. 出口换汇成本全精度恒等式：(fx_rate - export_fx_cost) * fob_foreign === profit_cny
+                    if (row.export_fx_cost !== null && row.fx_spread !== null) {
+                      const reconProfit = row.fx_spread.times(row.fob_foreign);
+                      const tol = row.quote_total_cny.times('1e-10').plus('0.000001');
+                      expect(reconProfit.minus(row.profit_cny).abs().lte(tol)).toBe(true);
+                    }
+                    // 3. CIF / CIP 110% 循环保费精确校验
+                    if (row.incoterm === 'CIF' || row.incoterm === 'CIP') {
+                      const checkIns = row.quote_total_foreign.times('1.10').times(d(fc.ins).div(100));
+                      const insTol = row.quote_total_foreign.times('1e-10').plus('0.000001');
+                      expect(row.insurance_foreign.minus(checkIns).abs().lte(insTol)).toBe(true);
+                    }
+                    // 4. 无专票强制退税为 0
+                    if (!has_vat_invoice) {
+                      expect(row.rebate_cny.isZero()).toBe(true);
+                    }
+                    scenariosChecked += 1;
+                  }
+
+                  // 5. 术语单调性：EXW <= FOB <= CFR <= CIF 且 CFR <= DDP（DDP 不强制含保费，保费高于目的港预算时 CIF 可高于 DDP）
+                  const byTerm = Object.fromEntries(res.rows.map((r) => [r.incoterm, r]));
+                  expect(byTerm.EXW!.quote_total_foreign.lte(byTerm.FOB!.quote_total_foreign)).toBe(true);
+                  expect(byTerm.FOB!.quote_total_foreign.lte(byTerm.CFR!.quote_total_foreign)).toBe(true);
+                  expect(byTerm.CFR!.quote_total_foreign.lte(byTerm.CIF!.quote_total_foreign)).toBe(true);
+                  expect(byTerm.CFR!.quote_total_foreign.lte(byTerm.DDP!.quote_total_foreign)).toBe(true);
+                  if (res.dest_ddp_costs_cny.gte(byTerm.CIF!.insurance_cny)) {
+                    expect(byTerm.CIF!.quote_total_foreign.lte(byTerm.DDP!.quote_total_foreign)).toBe(true);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    expect(scenariosChecked).toBe(2 * 2 * 3 * 4 * 3 * 2 * 7);
+    console.log(`    [STRESS] 出口定价极限矩阵：${scenariosChecked} 个术语方案闭式求解与 4 重恒等校验耗时 ${elapsed.toFixed(1)} ms`);
+    expect(elapsed).toBeLessThan(2000);
+  });
+
+  it('1,000 次极端箱规装柜与空运泡重压测（超小件、500 柜大宗、极重钢材与极轻泡货）', () => {
+    const cases = [
+      // 超小单
+      { quantity: '1', pcs_per_carton: '1', l: '10', w: '10', h: '10', kg: '0.2', mode: 'LCL' as const },
+      // 极重钢材（限重约束而非容积约束）
+      { quantity: '50000', pcs_per_carton: '10', l: '25', w: '25', h: '20', kg: '30', mode: 'FCL_20GP' as const },
+      // 极轻羽绒泡货（空运体积重远大于实重）
+      { quantity: '2000', pcs_per_carton: '10', l: '80', w: '60', h: '50', kg: '4.5', mode: 'AIR' as const },
+      // 超大单（数百个 40HQ）
+      { quantity: '10000000', pcs_per_carton: '25', l: '50', w: '40', h: '40', kg: '15', mode: 'FCL_40HQ' as const },
+      // 零尺寸容错
+      { quantity: '500', pcs_per_carton: '20', l: '0', w: '0', h: '0', kg: '0', mode: 'FCL_40GP' as const },
+    ];
+
+    const elapsed = ms(() => {
+      for (let i = 0; i < 200; i += 1) {
+        for (const c of cases) {
+          const p = computePackingSummary({
+            quantity: c.quantity,
+            pcs_per_carton: c.pcs_per_carton,
+            carton_length_cm: c.l,
+            carton_width_cm: c.w,
+            carton_height_cm: c.h,
+            carton_gross_weight_kg: c.kg,
+            shipping_mode: c.mode,
+          });
+          expect(p.total_cartons.gte(1)).toBe(true);
+          expect(p.containers).toHaveLength(3);
+          if (c.kg === '30') {
+            expect(p.containers[0]!.limiting).toBe('WEIGHT');
+          }
+          if (c.mode === 'AIR') {
+            expect(p.air_volumetric_weight_kg.gt(p.total_gross_weight_kg)).toBe(true);
+            expect(p.air_chargeable_weight_kg.eq(p.air_volumetric_weight_kg)).toBe(true);
+          }
+        }
+      }
+    });
+
+    console.log(`    [STRESS] 1,000 次极端箱规/整柜/空运泡重求解：${elapsed.toFixed(1)} ms`);
+    expect(elapsed).toBeLessThan(500);
+  });
+
+  it('恶意输入、非法边界与发盘隐私/XSS 抗压测试', () => {
+    const base = defaultExportPricingInput();
+
+    // 1. 畸形数值、负数、千分位、无穷大、极限超长账期全部优雅返回 error 而非抛未捕获异常
+    const badInputs = [
+      { ...base, quantity: '0' },
+      { ...base, quantity: '-100' },
+      { ...base, pcs_per_carton: '0' },
+      { ...base, purchase_price_cny: '1,200' },
+      { ...base, fx_rate: '0' },
+      { ...base, fx_rate: 'Infinity' },
+      { ...base, fx_rate: 'NaN' },
+      { ...base, vat_rate_pct: '105' },
+      { ...base, rebate_rate_pct: '100' },
+      { ...base, target_margin_pct: '96' },
+      { ...base, target_margin_pct: '85', bank_fee_pct: '10', commission_pct: '8' },
+      { ...base, rebate_lag_days: '10000', funding_rate_pct: '50' }, // 资金占用超过退税额的极端边界
+    ];
+    for (const bad of badInputs) {
+      const res = computeExportQuotation(bad);
+      expect(res.error).not.toBeNull();
+      expect(res.rows).toHaveLength(0);
+    }
+
+    // 2. XSS 注入与发盘隐私隔离校验
+    const xssInput = {
+      ...base,
+      product_name: '<script>alert("export-xss")</script> 针织衫',
+      specification: '"><img src=x onerror=alert(9)>',
+      named_place: '<svg onload=alert(1)>SHANGHAI',
+      purchase_price_cny: '777.89',
+      domestic_costs_cny: '43210.56',
+      dest_ddp_costs_cny: '98765.43',
+      seller_name: '<b>SafeExporter</b>',
+      buyer_name: '<i>Buyer</i>',
+    };
+    const panelState = {
+      ...seedExportPricingFromProject(),
+      input: xssInput,
+    };
+    const panelHtml = renderExportPricingPanel(panelState);
+    expect(panelHtml).not.toContain('<script>alert("export-xss")</script>');
+    expect(panelHtml).not.toContain('<img src=x onerror=alert(9)>');
+    expect(panelHtml).not.toContain('<svg onload=alert(1)>');
+
+    const res = computeExportQuotation(xssInput);
+    expect(res.error).toBeNull();
+    for (const row of res.rows) {
+      for (const lang of ['en', 'bilingual'] as const) {
+        const offer = buildExportOfferText(xssInput, row, res.packing, lang);
+        // 严禁泄露任何内部秘密成本数字或敏感财务术语
+        expect(offer).not.toContain('777.89');
+        expect(offer).not.toContain('43210.56');
+        expect(offer).not.toContain('98765.43');
+        expect(offer).not.toContain('退税');
+        expect(offer).not.toContain('换汇成本');
+        expect(offer).not.toContain('毛利');
+      }
+    }
   });
 });

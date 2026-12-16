@@ -284,6 +284,9 @@ export function computeExportQuotation(input: ExportPricingInput): ExportPricing
       lagDays.gt(0) && fundingRatePct.gt(0)
         ? fundingRatePct.div(100).times(lagDays).div(365)
         : d(0);
+    if (lagFactor.gte(1)) {
+      throw new Error('退税账期资金占用系数已达到或超过 100%，请核对退税周期（天）与年化资金成本率（%）');
+    }
     const netRebateFactor = d(1).minus(lagFactor);
 
     const m = targetMarginPct.div(100);
