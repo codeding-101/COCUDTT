@@ -163,7 +163,7 @@ function renderCounterOfferSummary(co: CounterOfferResult): string {
   </div>`;
 }
 
-function heatCellClass(cell: TwoWayCell, metric: TwoWayMetric, baselineBuyerPayment: ReturnType<typeof dec> | null, baselineBuyerRaw: TwoWaySensitivityResult['baseline_buyer_payment']): string {
+function heatCellClass(cell: TwoWayCell, metric: TwoWayMetric, baselineBuyerRaw: TwoWaySensitivityResult['baseline_buyer_payment']): string {
   if (!cell.feasible) return 'heat-cell heat-invalid';
   const base = cell.is_baseline ? ' heat-baseline' : '';
   if (metric === 'PROFIT') {
@@ -179,7 +179,6 @@ function heatCellClass(cell: TwoWayCell, metric: TwoWayMetric, baselineBuyerPaym
     return `heat-cell heat-good${base}`;
   }
   // BUYER_PAYMENT
-  void baselineBuyerPayment;
   if (cell.buyer_payment === null || baselineBuyerRaw === null) return `heat-cell heat-unknown${base}`;
   if (cell.buyer_payment.gt(baselineBuyerRaw.times('1.03'))) return `heat-cell heat-loss${base}`;
   if (cell.buyer_payment.lt(baselineBuyerRaw.times('0.97'))) return `heat-cell heat-good${base}`;
@@ -200,7 +199,6 @@ function renderTwoWayMatrix(matrix: TwoWaySensitivityResult, metric: TwoWayMetri
       : metric === 'MARGIN_PCT'
         ? '卖方销售毛利率（%）'
         : `买方含税落地总成本（${matrix.base_currency}）`;
-  const baselineStr = matrix.baseline_buyer_payment ? dec(matrix.baseline_buyer_payment) : null;
 
   return `<div class="two-way-matrix" data-two-way-matrix>
     <p><strong>${escapeHtml(metricName)}</strong> · 纵轴：${escapeHtml(matrix.freight_label)}；横轴：${escapeHtml(matrix.fx_label)}</p>
@@ -220,7 +218,7 @@ function renderTwoWayMatrix(matrix: TwoWaySensitivityResult, metric: TwoWayMetri
                 ${row
                   .map(
                     (cell) =>
-                      `<td class="num ${heatCellClass(cell, metric, baselineStr, matrix.baseline_buyer_payment)}" title="${escapeHtml(
+                      `<td class="num ${heatCellClass(cell, metric, matrix.baseline_buyer_payment)}" title="${escapeHtml(
                         cell.error
                           ? cell.error
                           : `运费 ${cell.freight_shift}% / 汇率 ${cell.fx_shift}% · 报价 ${cell.quote ? dec(cell.quote) : '—'} · 利润 ${cell.profit ? dec(cell.profit) : '—'}`,

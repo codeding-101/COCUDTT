@@ -107,6 +107,19 @@ const sensitivityHandler = appTs.slice(appTs.indexOf('if (target.dataset.sensiti
 for (const field of sensitivityFields) {
   if (!sensitivityHandler.includes(`field === '${field}'`)) problems.push(`[假设字段未处理] ${field} 没有对应处理分支`);
 }
+for (const [attr, label, marker] of [
+  ['data-negotiation-field', '谈判底牌字段', 'if (target.dataset.negotiationField !== undefined)'],
+  ['data-multisku-field', '多品目分摊字段', 'if (target.dataset.multiskuField !== undefined)'],
+  ['data-variance-field', '实付对账字段', 'if (target.dataset.varianceField !== undefined)'],
+  ['data-insurance-field', '循环保费字段', 'if (target.dataset.insuranceField !== undefined)'],
+]) {
+  const fields = matchAll(uiText, new RegExp(`${attr}="([a-z_]+)"`, 'g'));
+  const start = appTs.indexOf(marker);
+  const block = start >= 0 ? appTs.slice(start, appTs.indexOf('return;', start) + 7) : '';
+  for (const field of fields) {
+    if (!block.includes(`'${field}'`)) problems.push(`[${label}未处理] ${field} 没有对应处理分支`);
+  }
+}
 const contractFields = matchAll(uiText, /data-contract-field="([a-z_]+)"/g);
 const settlementFields = new Set([
   ...matchAll(uiText, /data-settlement-field="([a-z_]+)"/g),

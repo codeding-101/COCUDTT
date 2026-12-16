@@ -103,6 +103,7 @@ import {observeFeeSourcePending,observeFeeSourceStorage} from './fee-workbench-s
 import {RuntimeFeeWorkbenchCandidatePreparer} from './fee-workbench-candidate.js';
 import { downloadBlob, downloadText, safeFileName, saveBlobOrDownload, saveTextOrDownload, writeBillFile, writeFeeTaxFile, type SaveFilePickerWindow } from './file-io.js';
 import { buildRecoverySnapshotText, loadDraft, readStorageRecord, safeReadStorage, saveDraft } from './app-draft.js';
+import { d } from '../domain/decimal.js';
 import { newNegotiationState, renderNegotiationPanel, type NegotiationState, type TwoWayMetric, type TwoWayPreset } from './negotiation-panel.js';
 import { newMultiSkuState, renderMultiSkuPanel, type MultiSkuState } from './multi-sku-panel.js';
 import { newVarianceState, renderVariancePanel, type VarianceState } from './variance-panel.js';
@@ -581,6 +582,10 @@ function focusKeyOf(element: Element): string | null {
   if(dataset.pairCopyField!==undefined)return `pair-copy:${dataset.pairCopyField}`;
   if(dataset.pairReviewField!==undefined)return `pair-review:${dataset.pairReviewField}`;
   if(dataset.billField!==undefined)return `bill:${dataset.billRow??''}:${dataset.billTier??''}:${dataset.billField}`;
+  if (dataset.negotiationField !== undefined) return `negotiation:${dataset.negotiationField}`;
+  if (dataset.multiskuField !== undefined) return `multisku:${dataset.multiskuIndex ?? ''}:${dataset.multiskuField}`;
+  if (dataset.varianceField !== undefined) return `variance:${dataset.varianceField}`;
+  if (dataset.insuranceField !== undefined) return `insurance:${dataset.insuranceField}`;
   if (dataset.sensitivityField !== undefined) return `sensitivity:${dataset.sensitivityField}`;
   if (dataset.customerField !== undefined) return `customer:${dataset.customerField}`;
   if (dataset.evidenceOwner !== undefined && dataset.evidenceField !== undefined) {
@@ -600,7 +605,7 @@ function focusKeyOf(element: Element): string | null {
 
 function restoreFocus(key: string | null): void {
   if (key === null) return;
-  const element = Array.from(document.querySelectorAll<HTMLElement>('[data-path],[data-item],[data-fx],[data-evidence-owner],[data-contract-cost],[data-logistics-kind],[data-sensitivity-field],[data-customer-field],[data-bill-field],[data-pair-editor-field],[data-pair-copy-field],[data-pair-review-field],[data-quick-cost-field],[data-recent-field]')).find(
+  const element = Array.from(document.querySelectorAll<HTMLElement>('[data-path],[data-item],[data-fx],[data-evidence-owner],[data-contract-cost],[data-logistics-kind],[data-sensitivity-field],[data-negotiation-field],[data-multisku-field],[data-variance-field],[data-insurance-field],[data-customer-field],[data-bill-field],[data-pair-editor-field],[data-pair-copy-field],[data-pair-review-field],[data-quick-cost-field],[data-recent-field]')).find(
     (candidate) => focusKeyOf(candidate) === key,
   );
   element?.focus();
@@ -1541,7 +1546,7 @@ function renderApp(): void {
           <p>面向外贸业务人员的本地成本测算工具，当前重点是中国一般贸易进口、单商品一票。录入货物净价与费用，记录税率、汇率及业务条件，再比较贸易术语下的买方支付和费用承担。</p>
           <p>项目以标准 JSON 保存，带版本号；计算、项目文件与内部 HTML 报告均在本机处理。请先打开“中国进口示例”理解口径，再用“新建中国进口”录入自己的数据。</p>
           <p>结果中的费用依据可展开查看归属规则、候选条件与汇总去重；计算过程保留真实操作数、税款舍入和免征前后值。四张费用与税基图使用本次测算，内部报告同步保留解释。</p>
-          <p>来源未核对、条件未确认和未知卖方成本会明确提示。客户HTML、Excel、PDF与中英文摘要、内部报告及项目模板均在本机生成。内部付款计划独立保存、按原币逐笔对账，银行费用不重复写回成本；资金占用按明确本金、日期、利率和年基数独立测算。多商品、其他国家专用税制和复杂资金安排仍属后续范围；专业与真实单据验收暂缓。</p>
+          <p>来源未核对、条件未确认和未知卖方成本会明确提示。客户HTML、Excel、PDF与中英文摘要、内部报告及项目模板均在本机生成。内部付款计划独立保存、按原币逐笔对账，银行费用不重复写回成本；资金占用按明确本金、日期、利率和年基数独立测算。单品目主项目文件之外另提供独立的多商品一票（Multi-SKU）分摊测算、谈判底牌与双因素热力矩阵、实付对账复盘及 CIF/CIP 110% 循环保费核对工作区；其他国家专用税制和复杂资金安排仍属后续范围；专业与真实单据验收暂缓。</p>
           <p>工程采用严格 TypeScript、decimal.js、Vite 与 Vitest，分开维护领域类型、规则与计算、文件校验和界面。<a href="project-introduction.html">完整项目介绍</a>介绍设计取舍及验证证据；该独立页面与工具放在同一目录时可打开，本说明无需额外文件。</p>
           <details><summary>PDF 字体许可与来源</summary><pre class="font-license">${escapeHtml(fontProvenance)}\n${escapeHtml(fontLicense)}</pre></details>
         </div>
@@ -1640,7 +1645,8 @@ function bind(): void {
   const calculationInput = (target: HTMLInputElement): boolean => target.type!=='file' &&
     (target.dataset.quickCostField==='amount'||['path','itemField','fxField','hsField','contractField','logisticsField'].some(key=>target.dataset[key]!==undefined));
   const customerText=(target:unknown):target is HTMLTextAreaElement=>typeof HTMLTextAreaElement!=='undefined'&&target instanceof HTMLTextAreaElement&&CUSTOMER_QUOTE_FIELDS.some(key=>key===target.dataset.customerField);
-  const commitsInput=(action:string):boolean=>['save','open','toggle-file-menu','show-field-help','show-quick-costs','show-cost-settings','show-full-results','show-calculation-learning','learning-target','show-mobile-settings','close-mobile-settings','locate-workspace-issue','locate-input','locate-input-review','show-onboarding','customer-view','show-project-templates','apply-calculation','switch-incoterm','quick-cost-pick','jump-section','prepare-replace','cancel-replace'].includes(action)||action.startsWith('mode-')||action.startsWith('recent-')||action.startsWith('fee-tax-')||action.startsWith('fee-precision-')||action.startsWith('fee-envelope-');
+  const commitsInput=(action:string):boolean=>['save','open','toggle-file-menu','show-field-help','show-quick-costs','show-cost-settings','show-full-results','show-calculation-learning','learning-target','show-mobile-settings','close-mobile-settings','locate-workspace-issue','locate-input','locate-input-review','show-onboarding','customer-view','show-project-templates','apply-calculation','switch-incoterm','quick-cost-pick','jump-section','prepare-replace','cancel-replace','copy-internal-summary','insurance-sync-project','apply-insurance-premium','prepare-case-study','cancel-case-load','toggle-negotiation-matrix','variance-fill-sample'].includes(action)||action.startsWith('mode-')||action.startsWith('recent-')||action.startsWith('fee-tax-')||action.startsWith('fee-precision-')||action.startsWith('fee-envelope-');
+  const isTextEditingTarget=(el:EventTarget|null):boolean=>(typeof HTMLInputElement!=='undefined'&&el instanceof HTMLInputElement)||(typeof HTMLTextAreaElement!=='undefined'&&el instanceof HTMLTextAreaElement);
   const flushInput=():void=>{
     const active=document.activeElement;
     if((active instanceof HTMLInputElement||customerText(active))&&(workflow.editedControl===active||active instanceof HTMLInputElement&&workflow.pendingCalculation&&calculationInput(active)))active.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1657,13 +1663,13 @@ function bind(): void {
       }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='o'){
         key.preventDefault();
         runUi('INTERACTION',()=>{flushInput();document.querySelector<HTMLInputElement>('#file-input')?.click();});
-      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='z'&&!(key.target instanceof HTMLInputElement||key.target instanceof HTMLTextAreaElement)){
+      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='z'&&!isTextEditingTarget(key.target)){
         if(key.shiftKey){
           if(midTermPanels.history.canRedo()){key.preventDefault();runUi('INTERACTION',()=>applyHistoryStep('redo'));}
         }else{
           if(midTermPanels.history.canUndo()){key.preventDefault();runUi('INTERACTION',()=>applyHistoryStep('undo'));}
         }
-      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='y'&&!(key.target instanceof HTMLInputElement||key.target instanceof HTMLTextAreaElement)){
+      }else if((key.ctrlKey||key.metaKey)&&!key.altKey&&key.key.toLowerCase()==='y'&&!isTextEditingTarget(key.target)){
         if(midTermPanels.history.canRedo()){key.preventDefault();runUi('INTERACTION',()=>applyHistoryStep('redo'));}
       }else if(key.key==='Escape'&&!key.isComposing){
         let changed=false;
@@ -2113,7 +2119,8 @@ function bind(): void {
       }
       case 'multisku-add-line': {
         if (midTermPanels.multiSku.lines.length < 50) {
-          const nextNum = midTermPanels.multiSku.lines.length + 1;
+          let nextNum = midTermPanels.multiSku.lines.length + 1;
+          while (midTermPanels.multiSku.lines.some((line) => line.sku_id === `SKU-${nextNum}`)) nextNum += 1;
           midTermPanels.multiSku.lines.push({
             sku_id: `SKU-${nextNum}`,
             name: `新增商品品目 ${nextNum}`,
@@ -2158,7 +2165,16 @@ function bind(): void {
           midTermPanels.variance.actual_import_tax = importTaxTotal.gt(0) ? importTaxTotal.times('1.02').toFixed(2) : '';
           const commBook = currentProject().fx_books.find((b) => b.type !== 'CUSTOMS') ?? currentProject().fx_books[0];
           const firstRate = commBook ? Object.entries(commBook.rates).find(([p]) => p.split('/')[0] !== p.split('/')[1])?.[1] : undefined;
-          midTermPanels.variance.actual_fx_rate = firstRate !== undefined ? String(Number((Number(firstRate) * 1.015).toFixed(4))) : '';
+          let sampleFx = '';
+          if (firstRate !== undefined) {
+            try {
+              const parsed = d(String(firstRate).trim());
+              if (parsed.isFinite() && parsed.gt(0)) sampleFx = parsed.times('1.015').toDecimalPlaces(4).toString();
+            } catch {
+              sampleFx = '';
+            }
+          }
+          midTermPanels.variance.actual_fx_rate = sampleFx;
         }
         expandedEvidenceSections.add('variance-review');
         render();

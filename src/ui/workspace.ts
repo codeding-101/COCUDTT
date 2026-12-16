@@ -231,14 +231,16 @@ function renderCostStructureBar(result: AnalysisResult): string {
     { key: 'tax', label: '买方承担进口税', amount: buyerTax.gt(0) ? buyerTax : zero, cls: 'seg-tax' },
   ].filter((s) => s.amount.gt(0));
   if (segments.length === 0) return '';
+  const barTotal = segments.reduce((acc, s) => acc.plus(s.amount), zero);
 
   return `<div class="cost-structure-box" data-cost-structure-bar>
     <div class="cost-structure-title"><span>买方含税落地成本构成（${h(result.base_currency)}）</span><span>总计 ${dec(total)}</span></div>
     <div class="cost-structure-bar" role="img" aria-label="买方落地成本构成占比条">
       ${segments
         .map((s) => {
+          const widthShare = s.amount.div(barTotal).times(100);
           const share = s.amount.div(total).times(100);
-          return `<span class="cost-seg ${s.cls}" style="width:${share.toFixed(2)}%" title="${h(s.label)}：${dec(s.amount)}（${share.toFixed(1)}%）"></span>`;
+          return `<span class="cost-seg ${s.cls}" style="width:${widthShare.toFixed(2)}%" title="${h(s.label)}：${dec(s.amount)}（${share.toFixed(1)}%）"></span>`;
         })
         .join('')}
     </div>

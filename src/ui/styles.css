@@ -835,7 +835,7 @@ details.evidence .note { color: var(--text-2); font-size: 12px; margin-top: 3px;
 .workspace-section-label p { font-size: 11px; color: #78847c; margin: 0; }
 .workspace [data-evidence-section="workspace-help"] > .panel-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
 .workspace details[data-section] { scroll-margin-top: 120px; }
-.workspace[data-calculation-pending="true"] .kpis strong, .workspace[data-calculation-pending="true"] .workspace-result-values, .workspace[data-calculation-pending="true"] .profit-strip, .workspace[data-calculation-pending="true"] .metrics-strip { visibility: hidden; }
+.workspace[data-calculation-pending="true"] .kpis strong, .workspace[data-calculation-pending="true"] .workspace-result-values, .workspace[data-calculation-pending="true"] .profit-strip, .workspace[data-calculation-pending="true"] .metrics-strip, .workspace[data-calculation-pending="true"] .cost-structure-box { visibility: hidden; }
 .workspace-pending-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 12px; border-radius: 6px; background: rgba(255, 248, 232, 0.14); border: 1px solid rgba(255, 224, 150, 0.45); font-size: 13px; }
 .workspace-summary.is-blocked .workspace-pending-bar { background: #fff4df; border-color: #e4c17a; color: #7c4d0e; }
 .workspace[data-calculation-pending="true"] .workspace-pending-bar { display: flex; }
@@ -906,8 +906,8 @@ table.compare tr.is-current-term th.term { border-left: 3px solid var(--accent);
   .workspace .brand { display: none; }
   .workspace .mode-switch { align-self: start; width: max-content; padding: 2px; }
   .workspace .mode-switch button { font-size: 10px; padding: 0 7px; height: 27px; }
-  .workspace .file-actions { gap: 5px; justify-content: flex-end; }
-  .workspace .file-actions > button, .workspace-export > summary { height: 31px; padding: 6px 7px; font-size: 10px; }
+  .workspace .file-actions { flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .workspace .file-actions > button, .workspace-export > summary { height: 30px; padding: 5px 7px; font-size: 10px; }
   .workspace .kpis { grid-column: 1/-1; justify-content: space-between; gap: 6px; overflow: visible; padding: 0; order: initial; }
   .workspace .kpi strong { font-size: 14px; }
   .workspace .kpi span { font-size: 9px; }
@@ -1169,3 +1169,11 @@ table.compare tr.is-current-term th.term { border-left: 3px solid var(--accent);
 .case-points { margin:0; padding-left:18px; font-size:12px; line-height:1.65; color:#4c5f56; }
 .undo-redo-btn { min-width:auto; padding:0 9px; font-weight:500; }
 table.grid tbody tr:hover { background:#f6faf8; }
+@media print {
+  body { background:#fff !important; }
+  .workspace-nav, .undo-redo-btn { display:none !important; }
+  .workspace-summary, .cost-seg, .heat-cell, .pill-muted, .pill-ok, .pill-good, .pill-danger, .kpi-card {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

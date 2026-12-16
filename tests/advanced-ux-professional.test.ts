@@ -266,5 +266,26 @@ describe('易用性与专业性增强 · app.ts 真实交互闭环', () => {
     clickAction('load-case-study', { caseId: 'container-fob-vs-fca' });
     expect(html).toContain('实战案例：集装箱整箱误用 FOB（对比 FCA）');
     expect(html).toContain('集装箱');
+
+    // 5. 多品目删行后再增行不产生重复 SKU 编号
+    clickAction('multisku-add-line');
+    clickAction('multisku-remove-line', { multiskuIndex: '1' });
+    clickAction('multisku-add-line');
+    expect(html).toContain('新增商品品目 4');
+
+    // 6. 即使最小 DOM 环境未定义 HTMLTextAreaElement，Ctrl+Z 快捷键也不抛 ReferenceError
+    vi.stubGlobal('HTMLTextAreaElement', undefined);
+    clickAction('switch-incoterm', { incoterm: 'FCA' });
+    expect(() =>
+      winListeners.get('keydown')!({
+        ctrlKey: true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+        key: 'z',
+        target: new ElementStub(),
+        preventDefault: vi.fn(),
+      }),
+    ).not.toThrow();
   });
 });
