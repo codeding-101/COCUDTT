@@ -3,6 +3,7 @@ import type { CustomerQuote } from '../domain/customer-quote.js';
 import { CARRIAGE_MODE_LABELS, COST_CATEGORY_LABELS, TRADE_NODE_LABELS } from '../domain/enums.js';
 import { compare, type Comparison } from '../engine/compare.js';
 import type { AnalysisResult } from '../engine/analyze.js';
+import { resolveFxRate } from '../engine/fx.js';
 import { computeTradeMetrics } from '../engine/trade-metrics.js';
 import { reviewIncotermCompliance } from '../engine/compliance-review.js';
 import { isIsoDate } from '../engine/tax/china-import.js';
@@ -53,7 +54,22 @@ export function internalWorkbook(project:ProjectFile,generatedAt=new Date().toIS
   const assumptions=calculationAssumptions(project,result,comparison,'COMPARISON',attachments);
   overview.splice(3,0,pair('计算假设摘要','内部复核；当前术语的方案对比记录，实际/模拟与当前录入报价分别核对。'),...assumptions.flatMap(s=>[pair(`摘要分组 · ${s.title}`,'以下为生成时记录'),...s.rows.map(r=>pair(r.label,r.value))]));
   if (result) {
-    const metrics = computeTradeMetrics(result, project.goods.quantity, project.goods.unit);
+    let metricResult = result;
+    if (result.quote_fx?.currency === base && project.quote.currency !== base) {
+      try {
+        const fx = resolveFxRate({
+          from: project.quote.currency,
+          to: base,
+          fxType: project.quote.fx_type,
+          ...(project.quote.fx_date !== undefined ? { fxDate: project.quote.fx_date } : {}),
+          books: project.fx_books,
+        });
+        metricResult = { ...result, quote_fx: { currency: project.quote.currency, rate: fx.rate, amount: result.seller.revenue.div(fx.rate) } };
+      } catch {
+        // 无法解析外币汇率时保持原有 null 口径
+      }
+    }
+    const metrics = computeTradeMetrics(metricResult, project.goods.quantity, project.goods.unit);
     const pctCell = (rate: Decimal | null): WorkbookCell => rate === null ? t('未知/不适用') : n(rate.times(100).toDecimalPlaces(2).toFixed());
     const unitLabel = metrics.unit || '单位';
     overview.push(
@@ -64,6 +80,14 @@ export function internalWorkbook(project:ProjectFile,generatedAt=new Date().toIS
       [t('卖方毛利率（%）'), pctCell(metrics.gross_margin_rate)],
       [t('成本加成率（%）'), pctCell(metrics.markup_rate)],
       [t(`保本报价（不含退税，${base}）`), metric(metrics.breakeven_quote_ex_rebate)],
+      ...(metrics.export_fx_cost !== null && metrics.export_fx_currency !== null
+        ? [
+            [t(`出口换汇成本（${base}/${metrics.export_fx_currency}）`), n(metrics.export_fx_cost.toDecimalPlaces(4).toFixed())],
+            ...(metrics.export_fx_spread !== null
+              ? [[t(`汇兑盈亏边际（${base}/${metrics.export_fx_currency}）`), n(metrics.export_fx_spread.toDecimalPlaces(4).toFixed())]]
+              : []),
+          ]
+        : []),
       [t('综合进口税负率（%，÷完税价格）'), pctCell(metrics.effective_import_tax_rate)],
       [t('买方实付税负占总支付比（%）'), pctCell(metrics.buyer_tax_share)],
     );

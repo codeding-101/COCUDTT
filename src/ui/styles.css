@@ -876,7 +876,7 @@ details.evidence .note { color: var(--text-2); font-size: 12px; margin-top: 3px;
 }
 .cockpit-inputs { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .cockpit-summary { min-width: 0; }
-@media (min-width: 1180px) {
+@media (min-width: 1201px) {
   .workspace-cockpit {
     grid-template-columns: minmax(0, 1.16fr) minmax(0, 0.84fr);
     gap: 20px;
@@ -887,7 +887,10 @@ details.evidence .note { color: var(--text-2); font-size: 12px; margin-top: 3px;
   }
   .cockpit-summary {
     position: sticky;
-    top: 108px;
+    top: 112px;
+    max-height: calc(100dvh - 124px);
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 }
 .workspace .row-forms { grid-template-columns: minmax(0,1.08fr) minmax(0,.92fr); gap: 16px; }
@@ -1074,10 +1077,10 @@ details.evidence .note { color: var(--text-2); font-size: 12px; margin-top: 3px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
 }
-@media (min-width: 821px) {
+@media (min-width: 1201px) {
   .workspace-nav {
     position: sticky;
-    top: 56px;
+    top: 60px;
     z-index: 15;
     box-shadow: 0 4px 14px -4px rgba(15, 23, 34, 0.09);
   }

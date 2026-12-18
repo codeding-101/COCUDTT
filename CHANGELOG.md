@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-12-16 · 中国出口报价闭环、7 维度压力测试与双栏核价驾驶舱视觉升级
+
+- **中国出口退税面板与出口换汇成本**：在高级设置开放 [renderExportRebatePanel](src/ui/views-input.ts)（外贸企业免退税 / 生产企业免抵退税、征退税率、账期资金占用、留抵上限与消费税退税率）；在 [trade-metrics.ts](src/engine/trade-metrics.ts)、摘要卡、财务比率面板、内部摘要、内部 HTML 报告及内部 Excel 快照（[workbook-snapshot.ts](src/data/workbook-snapshot.ts)）全链路贯通全精度**出口换汇成本（CNY/外币）**与**汇兑盈亏安全边际**。
+- **中国出口正向报价与装柜核价工作区**：新增 [export-pricing.ts](src/engine/export-pricing.ts) 与 [export-pricing-panel.ts](src/ui/export-pricing-panel.ts)，支持按件/按箱采购、20GP/40GP/40HQ 装载率与空运泡重、专票退税开关、目标毛利闭式一键反推 EXW/FCA/FOB/CFR/CIF/CIP/DDP 报价与 110% 循环保费、跨模式安全同步主工作台（自动兼容运输方式、ACTUAL_QUOTES 实际报价基准与国内/运保费用项补建，支持 `Ctrl+Z` 撤销），以及严格白名单隔离的中英文公开商务发盘文案；在 [trade-case-library.ts](src/data/trade-case-library.ts) 新增第 5 套中国出口整柜含 13% 退税实战案例。
+- **7 维度极限压力测试与边界加固**：扩展 [tests/stress-workbench.test.ts](tests/stress-workbench.test.ts) 新增 288 组极端参数 × 7 术语（2,016 方案）闭式恒等压测、1,000 次极端箱规/装柜/空运泡重求解、发盘 XSS 与隐私隔离对抗压测及 60+ 次高频 UI 连击；新增 [tests/export-pricing.test.ts](tests/export-pricing.test.ts)，拦截极端退税账期资金占用 ≥ 100% 与非整数天数输入边界。
+- **双栏核价驾驶舱布局与高精航运金融视觉重构**：重构 [styles.css](src/ui/styles.css) 与 [app.ts](src/ui/app.ts)，在宽屏（`≥ 1201px`）升级为左栏录入 + 右栏吸顶可滚动财务总表与吸顶分段导航；深曜石遥测顶栏增加几何徽标、状态指示灯与 KPI 垂直分割线；全站数值、输入框、表格与公式统一等宽 `tabular-nums` 排版，抬头区升级微制图点阵白卡，核心核价总表配备深曜石顶盖与 2×2 细线指标网格，图表与徽章统一古典航运金融色系。
+
 ## 2026-12-08 · 易用性与外贸专业深度再升级
 
 - **CIF / CIP 110% 加成循环保费核对器**：新增 [insurance-calc.ts](src/engine/insurance-calc.ts) 与 [insurance-panel.ts](src/ui/insurance-panel.ts)，精确按 `CIF = CFR ÷ (1 − k × r)` 求解 110% 投保金额与循环保费，呈现与简化公式的差额、ICC(C)/(B)/(A) 条款承保差异及完整推导步骤，并支持显式一键写回同币种保险费（可撤销）。

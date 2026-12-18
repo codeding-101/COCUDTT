@@ -1585,7 +1585,7 @@ function renderApp(): void {
           <p>面向外贸业务人员的本地成本测算工具，当前重点是中国一般贸易进口、单商品一票。录入货物净价与费用，记录税率、汇率及业务条件，再比较贸易术语下的买方支付和费用承担。</p>
           <p>项目以标准 JSON 保存，带版本号；计算、项目文件与内部 HTML 报告均在本机处理。请先打开“中国进口示例”理解口径，再用“新建中国进口”录入自己的数据。</p>
           <p>结果中的费用依据可展开查看归属规则、候选条件与汇总去重；计算过程保留真实操作数、税款舍入和免征前后值。四张费用与税基图使用本次测算，内部报告同步保留解释。</p>
-          <p>来源未核对、条件未确认和未知卖方成本会明确提示。客户HTML、Excel、PDF与中英文摘要、内部报告及项目模板均在本机生成。内部付款计划独立保存、按原币逐笔对账，银行费用不重复写回成本；资金占用按明确本金、日期、利率和年基数独立测算。单品目主项目文件之外另提供独立的多商品一票（Multi-SKU）分摊测算、谈判底牌与双因素热力矩阵、实付对账复盘及 CIF/CIP 110% 循环保费核对工作区；其他国家专用税制和复杂资金安排仍属后续范围；专业与真实单据验收暂缓。</p>
+          <p>来源未核对、条件未确认和未知卖方成本会明确提示。客户HTML、Excel、PDF与中英文摘要、内部报告及项目模板均在本机生成。内部付款计划独立保存、按原币逐笔对账，银行费用不重复写回成本；资金占用按明确本金、日期、利率和年基数独立测算。单品目主项目文件之外另提供中国出口退税配置面板、中国出口正向报价与装柜核价（含出口换汇成本与中英文公开发盘文案）、多商品一票（Multi-SKU）分摊测算、谈判底牌与双因素热力矩阵、实付对账复盘、CIF/CIP 110% 循环保费核对及 5 套外贸实战案例库；其他国家专用税制和复杂资金安排仍属后续范围；专业与真实单据验收暂缓。</p>
           <p>工程采用严格 TypeScript、decimal.js、Vite 与 Vitest，分开维护领域类型、规则与计算、文件校验和界面。<a href="project-introduction.html">完整项目介绍</a>介绍设计取舍及验证证据；该独立页面与工具放在同一目录时可打开，本说明无需额外文件。</p>
           <details><summary>PDF 字体许可与来源</summary><pre class="font-license">${escapeHtml(fontProvenance)}\n${escapeHtml(fontLicense)}</pre></details>
         </div>
@@ -2037,7 +2037,18 @@ function bind(): void {
     const hsIndex = target.dataset.hs;
     const hsField = target.dataset.hsField;
 
-    if (path !== undefined) onProjectField(path, target);
+    if (path !== undefined) {
+      if (path === 'tax_profile.export.rebate.rebateLagDays') {
+        const trimmed = target.value.trim();
+        if (trimmed !== '' && !/^\d+$/.test(trimmed)) {
+          state.status = '退税到账周期请填写非负整数天数（如 60），留空表示不计资金占用';
+          state.statusLevel = 'warn';
+          render();
+          return;
+        }
+      }
+      onProjectField(path, target);
+    }
     else if (itemId !== undefined && itemField !== undefined) onItemField(itemId, itemField, target);
     else if (fxId !== undefined && fxField !== undefined) onFxField(fxId, fxField, target);
     else if (hsIndex !== undefined && hsField !== undefined) onHsField(Number(hsIndex), hsField, target);
@@ -2298,6 +2309,16 @@ function bind(): void {
         const row = calc.rows.find((r) => r.incoterm === midTermPanels.exportPricing.selected_term);
         if (calc.error !== null || !row) break;
         state.project.incoterm = row.incoterm;
+        // 同步兼容的运输方式，避免空运项目同步 FOB/CFR/CIF 触发术语与运输方式冲突
+        if (row.incoterm === 'FOB' || row.incoterm === 'CFR' || row.incoterm === 'CIF') {
+          state.project.carriage_mode = 'SEA';
+        } else if (inp.shipping_mode === 'AIR') {
+          state.project.carriage_mode = 'AIR';
+        } else if (row.incoterm === 'CIP') {
+          state.project.carriage_mode = 'MULTIMODAL';
+        } else {
+          state.project.carriage_mode = 'SEA';
+        }
         state.project.base_currency = 'CNY';
         state.project.tax_profile.import.calculationMode = 'LEGACY';
         state.project.export_date ??= new Date().toISOString().slice(0, 10);
@@ -2307,13 +2328,20 @@ function bind(): void {
         state.project.goods.seller_goods_cost = { amount: calc.purchase_total_cny.toFixed(2), currency: 'CNY' };
         const goodsValForeign = row.fob_foreign.gt(0) ? row.fob_foreign : row.quote_total_foreign;
         state.project.goods.trade_value = { amount: goodsValForeign.toFixed(2), currency: inp.quote_currency };
-        state.project.quote = {
+        const nextQuote = {
           ...state.project.quote,
           amount: row.quote_total_foreign.toFixed(2),
           currency: inp.quote_currency,
-          fx_type: 'CONTRACT',
+          fx_type: 'CONTRACT' as const,
           ...(inp.named_place.trim() ? { named_place: inp.named_place.trim() } : {}),
         };
+        state.project.quote = nextQuote;
+        // 若主项目处于「各方案实际报价」基准，同步写入当前术语的 term_scenarios.quote
+        if (state.project.anchor.kind === 'ACTUAL_QUOTES') {
+          const rec = (state.project.term_scenarios ??= {})[row.incoterm] ??= {};
+          rec.quote = { ...nextQuote };
+          invalidateEvidence(rec.quote_evidence);
+        }
         const vatDec = d(String(inp.vat_rate_pct || '0').trim() || '0').div(100);
         const rebateDec = calc.effective_rebate_rate_pct.div(100);
         const lagStr = String(inp.rebate_lag_days ?? '').trim();
@@ -2334,21 +2362,78 @@ function bind(): void {
         } else {
           delete state.project.tax_profile.export.rebate.sellerFundingRate;
         }
-        // 同步更新货值、运费与保险费项（若存在）
+        // 同步更新或补建货值、国内运杂费、国际主运费与保险费项（确保空白项目同步后利润口径一致）
         const goodsItem = state.project.items.find((i) => i.is_goods_value);
         if (goodsItem) {
           goodsItem.amount = goodsValForeign.toFixed(2);
           goodsItem.currency = inp.quote_currency;
         }
+        const domesticItem = state.project.items.find(
+          (i) =>
+            i.source === 'USER' &&
+            !i.is_goods_value &&
+            (i.cost_id === 'export-domestic' ||
+              (i.cost_category === 'ORIGIN_TERMINAL' && i.trade_node === 'ORIGIN_TERMINAL')),
+        );
+        if (calc.domestic_costs_cny.gt(0)) {
+          if (domesticItem) {
+            domesticItem.amount = calc.domestic_costs_cny.toFixed(2);
+            domesticItem.currency = 'CNY';
+          } else {
+            state.project.items.push(
+              customCostItem({
+                cost_id: nextCostId(state.project, 'export-domestic'),
+                cost_name: '出口国内运杂、报关与港杂费',
+                cost_category: 'ORIGIN_TERMINAL',
+                trade_node: 'ORIGIN_TERMINAL',
+                currency: 'CNY',
+                base_currency: 'CNY',
+                fx_type: 'CONTRACT',
+                amount: calc.domestic_costs_cny.toFixed(2),
+              }),
+            );
+          }
+        }
         const freightItem = state.project.items.find((i) => i.source === 'USER' && i.cost_category === 'MAIN_CARRIAGE' && !i.is_goods_value);
-        if (freightItem && calc.intl_freight_cny.gt(0)) {
-          freightItem.amount = (inp.intl_freight_currency === 'CNY' ? calc.intl_freight_cny : d(String(inp.intl_freight_amount))).toFixed(2);
-          freightItem.currency = inp.intl_freight_currency;
+        if (calc.intl_freight_cny.gt(0)) {
+          const freightAmt = (inp.intl_freight_currency === 'CNY' ? calc.intl_freight_cny : d(String(inp.intl_freight_amount))).toFixed(2);
+          if (freightItem) {
+            freightItem.amount = freightAmt;
+            freightItem.currency = inp.intl_freight_currency;
+          } else {
+            state.project.items.push(
+              customCostItem({
+                cost_id: nextCostId(state.project, 'export-freight'),
+                cost_name: '国际主运费',
+                cost_category: 'MAIN_CARRIAGE',
+                trade_node: 'MAIN_CARRIAGE',
+                currency: inp.intl_freight_currency,
+                base_currency: 'CNY',
+                fx_type: 'CONTRACT',
+                amount: freightAmt,
+              }),
+            );
+          }
         }
         const insItem = state.project.items.find((i) => i.source === 'USER' && i.cost_category === 'INSURANCE' && !i.is_goods_value);
-        if (insItem && row.insurance_foreign.gt(0)) {
-          insItem.amount = row.insurance_foreign.toFixed(2);
-          insItem.currency = inp.quote_currency;
+        if (row.insurance_foreign.gt(0)) {
+          if (insItem) {
+            insItem.amount = row.insurance_foreign.toFixed(2);
+            insItem.currency = inp.quote_currency;
+          } else {
+            state.project.items.push(
+              customCostItem({
+                cost_id: nextCostId(state.project, 'export-insurance'),
+                cost_name: '国际货运保险费（110% 投保）',
+                cost_category: 'INSURANCE',
+                trade_node: 'MAIN_CARRIAGE',
+                currency: inp.quote_currency,
+                base_currency: 'CNY',
+                fx_type: 'CONTRACT',
+                amount: row.insurance_foreign.toFixed(2),
+              }),
+            );
+          }
         }
         // 同步商业/合同汇率
         if (inp.quote_currency !== 'CNY') {
@@ -2366,7 +2451,7 @@ function bind(): void {
             });
           }
         }
-        midTermPanels.exportPricing.notice = `已将 ${row.incoterm} 建议总价 ${row.quote_total_foreign.toFixed(2)} ${inp.quote_currency}（单价 ${row.quote_unit_foreign.toFixed(2)} ${inp.quote_currency}/${inp.unit_label || 'PCS'}）与出口退税参数同步到主工作台（可按撤销还原）。`;
+        midTermPanels.exportPricing.notice = `已将 ${row.incoterm} 建议总价 ${row.quote_total_foreign.toFixed(2)} ${inp.quote_currency}（单价 ${row.quote_unit_foreign.toFixed(2)} ${inp.quote_currency}/${inp.unit_label || 'PCS'}）与出口退税、运保杂费同步到主工作台（可按撤销还原）。`;
         midTermPanels.exportPricingTouched = true;
         state.status = `已同步 ${row.incoterm} 出口报价至主工作台（可按 Ctrl+Z 撤销）`;
         state.statusLevel = 'info';

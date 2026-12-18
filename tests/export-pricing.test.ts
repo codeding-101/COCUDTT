@@ -17,6 +17,7 @@ import {
 } from '../src/ui/export-pricing-panel.js';
 import { renderExportRebatePanel } from '../src/ui/views-input.js';
 import { createProjectReport } from '../src/ui/project-report.js';
+import { internalWorkbook } from '../src/data/workbook-snapshot.js';
 import { findTradeCaseStudy, TRADE_CASE_STUDIES } from '../src/data/trade-case-library.js';
 import { validateProjectStructure } from '../src/data/project-validation.js';
 import { chinaImportSampleProjectFile } from '../src/data/sample-project.js';
@@ -190,6 +191,12 @@ describe('中国出口正向定价、箱规装柜与换汇成本引擎', () => {
     expect(reportHtml).toContain('出口换汇成本');
     expect(reportHtml).toContain('中国出口正向报价与装柜核价');
 
+    // 内部 Excel 概览表同步包含出口换汇成本与汇兑盈亏边际
+    const wb = internalWorkbook(p, '2026-09-15T00:00:00Z');
+    const overviewText = wb.sheets[0]!.rows.map((r) => r.map((c) => c.value).join(':')).join('\n');
+    expect(overviewText).toContain('出口换汇成本（CNY/USD）');
+    expect(overviewText).toContain('汇兑盈亏边际（CNY/USD）');
+
     // 中国进口模式下出口换汇成本必须为 null
     const cnImp = chinaImportSampleProjectFile();
     const impTrade = toTrade(cnImp);
@@ -327,5 +334,31 @@ describe('出口退税与出口核价工作区端到端交互', () => {
     // 撤销应能顺利还原为同步前的 CIF
     clickAction('undo-edit');
     expect(JSON.parse(storage.get('trade-cost-engine:draft-v1')!).project.incoterm).toBe('CIF');
+
+    // 非整数退税账期输入应给出明确警告提示而不静默损坏数据
+    const badLag = new InputStub();
+    badLag.dataset = { path: 'tax_profile.export.rebate.rebateLagDays' };
+    badLag.value = 'abc';
+    fireChange(badLag);
+    expect(html).toContain('退税到账周期请填写非负整数天数');
+
+    // 切到空运 AIR + ACTUAL_QUOTES 模式后再同步 CIF 出口报价：应自动切回 SEA、补建费用并写入实际报价而不报错
+    const modeSel = new SelectStub();
+    modeSel.dataset = { path: 'carriage_mode' };
+    modeSel.value = 'AIR';
+    fireChange(modeSel);
+    const anchorSel = new SelectStub();
+    anchorSel.dataset = { path: 'anchor.kind' };
+    anchorSel.value = 'ACTUAL_QUOTES';
+    fireChange(anchorSel);
+
+    clickAction('export-pricing-select-term', { term: 'CIF' });
+    clickAction('export-pricing-apply');
+    const synced = JSON.parse(storage.get('trade-cost-engine:draft-v1')!).project;
+    expect(synced.carriage_mode).toBe('SEA');
+    expect(synced.incoterm).toBe('CIF');
+    expect(synced.term_scenarios?.CIF?.quote?.amount).toBeTruthy();
+    expect(synced.items.some((i: { cost_category: string }) => i.cost_category === 'ORIGIN_TERMINAL')).toBe(true);
+    expect(html).not.toContain('无法计算');
   });
 });
