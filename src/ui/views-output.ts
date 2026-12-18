@@ -378,22 +378,22 @@ function renderComparison(comparison: Comparison, currentIncoterm?: Incoterm, in
       <td class="num" data-label="承担费用">${dec(column.seller.cost_total)}</td>
       <td class="num${bestMargin}" data-label="卖方利润">
         ${sellerProfit(column.seller.margin)}
-        <small>${column.seller.margin === null ? '采购成本未知，不参与利润排名' : `${metrics?.gross_margin_rate !== null && metrics?.gross_margin_rate !== undefined ? `毛利率 ${ratePct(metrics.gross_margin_rate)} · ` : ''}不含退税 ${dec(column.seller.margin_ex_rebate)}`}</small>
+        <small>${column.seller.margin === null ? '采购成本未知，不参与利润排名' : `${metrics?.gross_margin_rate !== null && metrics?.gross_margin_rate !== undefined ? `<span class="nowrap">毛利率 ${ratePct(metrics.gross_margin_rate)}</span> · ` : ''}<span class="nowrap">不含退税 ${dec(column.seller.margin_ex_rebate)}</span>`}</small>
       </td>
       <td class="num${bestLanded}" data-label="买方总支付">
         ${dec(column.buyer.landed_cost_with_tax)}
-        <small>不含可抵扣税 ${dec(column.buyer.landed_cost_ex_deductible)}${metrics?.unit_buyer_landed_with_tax !== null && metrics?.unit_buyer_landed_with_tax !== undefined ? ` · 单价 ${dec(metrics.unit_buyer_landed_with_tax)}${unitSuffix}` : ''}</small>
+        <small><span class="nowrap">不含可抵扣税 ${dec(column.buyer.landed_cost_ex_deductible)}</span>${metrics?.unit_buyer_landed_with_tax !== null && metrics?.unit_buyer_landed_with_tax !== undefined ? ` · <span class="nowrap">单价 ${dec(metrics.unit_buyer_landed_with_tax)}${unitSuffix}</span>` : ''}</small>
       </td>
       <td class="num" data-label="买方报价外费用">
         ${dec(column.buyer.additional_cost_total)}
-        <small>其中进口税费 ${dec(column.import_tax_total)}</small>
+        <small><span class="nowrap">其中进口税费 ${dec(column.import_tax_total)}</span></small>
       </td>
       <td data-label="风险转移点">${escapeHtml(TRADE_NODE_LABELS[column.transfer_node])}${
         column.risk_separation ? ' <span class="tag muted">分离</span>' : ''
       }</td>
       <td class="num" data-label="承担范围与告警">
         ${column.seller_cost_items} 项
-        <small>${column.seller_cost_nodes} 个节点 · ${column.conditional_count} 待确认 · ${column.warning_count} 告警</small>
+        <small><span class="nowrap">${column.seller_cost_nodes} 个节点</span> · <span class="nowrap">${column.conditional_count} 待确认</span> · <span class="nowrap">${column.warning_count} 告警</span></small>
         ${column.decision_issues.length ? `<details class="evidence"><summary>待核对原因</summary><ul class="decision-issues">${column.decision_issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul></details>` : ''}
       </td>
     </tr>`;

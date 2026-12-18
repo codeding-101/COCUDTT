@@ -368,8 +368,7 @@ export function renderFormsRow(project: ProjectFile, compact = false): string {
   const quoteUnitHint = impliedUnitPriceHint(project.quote.amount, project.goods.quantity, project.quote.currency, project.goods.unit);
   const goodsBody = `
     <div class="field-grid">
-      <label class="field wide">项目名称<input type="text" value="${escapeHtml(project.name)}" data-path="name" /></label>
-
+      <label class="field">项目名称<input type="text" value="${escapeHtml(project.name)}" data-path="name" /></label>
       <label class="field">运输方式<select data-path="carriage_mode">${selectOptions(CARRIAGE_MODES, CARRIAGE_MODE_LABELS, project.carriage_mode)}</select></label>
 
       ${compact?'':`<label class="field wide">商品名称<input type="text" value="${escapeHtml(project.goods.name)}" data-path="goods.name" /></label>`}
@@ -377,7 +376,7 @@ export function renderFormsRow(project: ProjectFile, compact = false): string {
       <label class="field">单位<input type="text" value="${escapeHtml(project.goods.unit)}" data-path="goods.unit" /></label>
       ${helpField(`<label class="field"><span class="field-label-row"><span>${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? '货物净价（不含运保费）' : '成交货值'}</span>${goodsUnitHint}</span><input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.goods.trade_value.amount))}" data-path="goods.trade_value.amount" /></label>`,'value','goods.trade_value.amount')}
       <label class="field">货值币种<input type="text" list="currency-code-options" value="${escapeHtml(project.goods.trade_value.currency)}" data-path="goods.trade_value.currency" /></label>
-      ${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? `<label class="field">货值录入口径<select data-path="goods.trade_value_basis">
+      ${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? `<label class="field wide">货值录入口径<select data-path="goods.trade_value_basis">
         <option value="UNCONFIRMED"${project.goods.trade_value_basis === undefined || project.goods.trade_value_basis === 'UNCONFIRMED' ? ' selected' : ''}>尚未确认</option>
         <option value="NET"${project.goods.trade_value_basis === 'NET' ? ' selected' : ''}>已确认净价不含运保费</option>
         <option value="INCLUDES_FREIGHT_INSURANCE"${project.goods.trade_value_basis === 'INCLUDES_FREIGHT_INSURANCE' ? ' selected' : ''}>整价含运保费（须先拆分）</option>
