@@ -90,7 +90,7 @@ function renderMultiSkuResultTable(res: MultiSkuShipmentResult): string {
   return `<div class="multisku-results" data-multisku-results>
     <p class="hint"><strong>分摊口径：</strong>${escapeHtml(res.allocation_basis_label)} · <strong>海关计税汇率：</strong>1 ${escapeHtml(cur)} = ${escapeHtml(res.customs_fx_rate.toString())} CNY。${escapeHtml(res.reconciliation_note)}</p>
     <div class="table-scroll">
-      <table class="grid stackable">
+      <table class="grid stackable wide-stackable">
         <thead>
           <tr>
             <th>品目 / HS</th>
@@ -129,18 +129,18 @@ function renderMultiSkuResultTable(res: MultiSkuShipmentResult): string {
         </tbody>
         <tfoot>
           <tr>
-            <th>整票合计（${res.lines.length} 品目）</th>
-            <th class="num">100.00%</th>
-            <th class="num">${dec(res.totals.goods_value)}</th>
-            <th class="num">${dec(res.totals.shared_freight)}</th>
-            <th class="num">${dec(res.totals.shared_insurance)}</th>
-            <th class="num">${dec(res.totals.dutiable_value_cny)}</th>
-            <th class="num">${dec(res.totals.duty_cny)}</th>
-            <th class="num">${dec(res.totals.consumption_tax_cny)}</th>
-            <th class="num">${dec(res.totals.vat_cny)}</th>
-            <th class="num">${res.totals.effective_tax_rate_pct !== null ? pctText(res.totals.effective_tax_rate_pct) : '—'}</th>
-            <th class="num"><strong>${dec(res.totals.landed_cost_cny)}</strong></th>
-            <th class="num">含港杂 ${dec(res.totals.shared_port_charges_cny)} CNY</th>
+            <th class="term">整票合计（${res.lines.length} 品目）</th>
+            <td data-label="分摊占比" class="num"><strong>100.00%</strong></td>
+            <td data-label="货值" class="num"><strong>${dec(res.totals.goods_value)}</strong></td>
+            <td data-label="分摊运费" class="num"><strong>${dec(res.totals.shared_freight)}</strong></td>
+            <td data-label="分摊保费" class="num"><strong>${dec(res.totals.shared_insurance)}</strong></td>
+            <td data-label="完税价格" class="num"><strong>${dec(res.totals.dutiable_value_cny)}</strong></td>
+            <td data-label="关税" class="num"><strong>${dec(res.totals.duty_cny)}</strong></td>
+            <td data-label="消费税" class="num"><strong>${dec(res.totals.consumption_tax_cny)}</strong></td>
+            <td data-label="增值税" class="num"><strong>${dec(res.totals.vat_cny)}</strong></td>
+            <td data-label="有效税率" class="num"><strong>${res.totals.effective_tax_rate_pct !== null ? pctText(res.totals.effective_tax_rate_pct) : '—'}</strong></td>
+            <td data-label="落地总成本" class="num"><strong>${dec(res.totals.landed_cost_cny)}</strong></td>
+            <td data-label="港杂备注" class="num">含港杂 ${dec(res.totals.shared_port_charges_cny)} CNY</td>
           </tr>
         </tfoot>
       </table>
@@ -218,16 +218,16 @@ export function renderMultiSkuPanel(state: MultiSkuState): string {
             ${state.lines
               .map(
                 (line, idx) => `<tr>
-                  <td><input type="text" data-multisku-field="line_name" data-multisku-index="${idx}" value="${escapeHtml(line.name)}"></td>
-                  <td><input type="text" data-multisku-field="line_hs" data-multisku-index="${idx}" value="${escapeHtml(line.hs_code)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_qty" data-multisku-index="${idx}" value="${escapeHtml(line.quantity)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_value" data-multisku-index="${idx}" value="${escapeHtml(line.goods_value)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_weight" data-multisku-index="${idx}" value="${escapeHtml(line.gross_weight_kg)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_volume" data-multisku-index="${idx}" value="${escapeHtml(line.volume_cbm)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_duty" data-multisku-index="${idx}" value="${escapeHtml(line.duty_rate)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_vat" data-multisku-index="${idx}" value="${escapeHtml(line.vat_rate)}"></td>
-                  <td><input type="text" inputmode="decimal" data-multisku-field="line_consumption" data-multisku-index="${idx}" value="${escapeHtml(line.consumption_tax_rate)}"></td>
-                  <td>${state.lines.length > 1 ? `<button type="button" class="btn-danger" data-action="multisku-remove-line" data-multisku-index="${idx}">删</button>` : '<span class="hint">—</span>'}</td>
+                  <td data-label="品目名称"><input type="text" data-multisku-field="line_name" data-multisku-index="${idx}" value="${escapeHtml(line.name)}"></td>
+                  <td data-label="HS 编码"><input type="text" data-multisku-field="line_hs" data-multisku-index="${idx}" value="${escapeHtml(line.hs_code)}"></td>
+                  <td data-label="数量"><input type="text" inputmode="decimal" data-multisku-field="line_qty" data-multisku-index="${idx}" value="${escapeHtml(line.quantity)}"></td>
+                  <td data-label="货值 (${escapeHtml(state.trade_currency)})"><input type="text" inputmode="decimal" data-multisku-field="line_value" data-multisku-index="${idx}" value="${escapeHtml(line.goods_value)}"></td>
+                  <td data-label="毛重 (kg)"><input type="text" inputmode="decimal" data-multisku-field="line_weight" data-multisku-index="${idx}" value="${escapeHtml(line.gross_weight_kg)}"></td>
+                  <td data-label="体积 (m³)"><input type="text" inputmode="decimal" data-multisku-field="line_volume" data-multisku-index="${idx}" value="${escapeHtml(line.volume_cbm)}"></td>
+                  <td data-label="关税率"><input type="text" inputmode="decimal" data-multisku-field="line_duty" data-multisku-index="${idx}" value="${escapeHtml(line.duty_rate)}"></td>
+                  <td data-label="增值税率"><input type="text" inputmode="decimal" data-multisku-field="line_vat" data-multisku-index="${idx}" value="${escapeHtml(line.vat_rate)}"></td>
+                  <td data-label="消费税率"><input type="text" inputmode="decimal" data-multisku-field="line_consumption" data-multisku-index="${idx}" value="${escapeHtml(line.consumption_tax_rate)}"></td>
+                  <td data-label="操作">${state.lines.length > 1 ? `<button type="button" class="btn-danger" data-action="multisku-remove-line" data-multisku-index="${idx}">删</button>` : '<span class="hint">—</span>'}</td>
                 </tr>`,
               )
               .join('')}

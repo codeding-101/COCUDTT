@@ -404,7 +404,7 @@ export function renderExportPricingPanel(state: ExportPricingPanelState): string
         ${result.warnings.length ? `<ul class="inline-warnings">${result.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
         <h3 class="panel-heading">3. 七大出口术语目标毛利报价矩阵（目标毛利率 ${result.target_margin_pct.toFixed(1)}% · 结汇 ${result.fx_rate.toFixed(4)}）</h3>
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table stackable">
             <thead>
               <tr>
                 <th>术语</th>
@@ -427,15 +427,15 @@ export function renderExportPricingPanel(state: ExportPricingPanelState): string
                       ? `${row.export_fx_cost.toFixed(4)}${row.fx_spread !== null ? ` (${row.fx_spread.gte(0) ? '+' : ''}${row.fx_spread.toFixed(2)})` : ''}`
                       : '—';
                   return `<tr class="${isSel ? 'current-term' : ''}" title="${escapeHtml(row.note)}">
-                    <td><strong>${row.incoterm}</strong></td>
-                    <td class="num"><strong>${row.quote_unit_foreign.toFixed(2)}</strong></td>
-                    <td class="num">${row.quote_carton_foreign.toFixed(2)}</td>
-                    <td class="num">${dec(row.quote_total_foreign)}</td>
-                    <td class="num">${row.insurance_foreign.gt(0) ? dec(row.insurance_foreign) : '—'}</td>
-                    <td class="num">${dec(row.rebate_cny)}</td>
-                    <td class="num">${fxCostText}</td>
-                    <td class="num">${dec(row.profit_cny)} <small>(${row.margin_pct.toFixed(1)}%)</small></td>
-                    <td><button type="button" class="small${isSel ? ' primary' : ''}" data-action="export-pricing-select-term" data-term="${row.incoterm}">${isSel ? '已选定' : '选此术语'}</button></td>
+                    <th class="term" data-label="术语"><strong>${row.incoterm}</strong></th>
+                    <td class="num" data-label="建议单价 (${escapeHtml(cur)}/${escapeHtml(unit)})"><strong>${row.quote_unit_foreign.toFixed(2)}</strong></td>
+                    <td class="num" data-label="建议箱价 (${escapeHtml(cur)}/箱)">${row.quote_carton_foreign.toFixed(2)}</td>
+                    <td class="num" data-label="建议总价 (${escapeHtml(cur)})">${dec(row.quote_total_foreign)}</td>
+                    <td class="num" data-label="110% 保费 (${escapeHtml(cur)})">${row.insurance_foreign.gt(0) ? dec(row.insurance_foreign) : '—'}</td>
+                    <td class="num" data-label="出口退税 (CNY)">${dec(row.rebate_cny)}</td>
+                    <td class="num" data-label="出口换汇成本">${fxCostText}</td>
+                    <td class="num" data-label="预期净利 (CNY)">${dec(row.profit_cny)} <small>(${row.margin_pct.toFixed(1)}%)</small></td>
+                    <td data-label="发盘选用"><button type="button" class="small${isSel ? ' primary' : ''}" data-action="export-pricing-select-term" data-term="${row.incoterm}">${isSel ? '已选定' : '选此术语'}</button></td>
                   </tr>`;
                 })
                 .join('')}

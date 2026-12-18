@@ -59,6 +59,7 @@ describe('界面契约', () => {
 
   it('不再把横向滚动当作布局手段（界面不许出现横滚）', () => {
     expect(css).not.toMatch(/\.scroll-x\s*\{/);
+    expect(css).not.toMatch(/overflow-x:\s*(auto|scroll)/);
     expect(viewsInput).not.toMatch(/class="scroll-x/);
     expect(viewsOutput).not.toMatch(/class="scroll-x/);
   });
