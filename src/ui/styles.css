@@ -1381,12 +1381,12 @@ table.compare tr.is-current-term th.term { border-left: 3px solid var(--accent);
   .workspace .calculation-status-text { text-align: right; line-height: 1.25; }
 }
 @media (max-width: 700px) {
-  .workspace .app-bar { grid-template-columns: minmax(0,1fr) auto; gap: 8px 8px; padding: 10px 12px; }
+  .workspace .app-bar { grid-template-columns: auto minmax(0, 1fr); gap: 8px 8px; padding: 10px 12px; }
   .workspace .brand { display: none; }
   .workspace .mode-switch { align-self: start; width: max-content; padding: 2px; }
-  .workspace .mode-switch button { font-size: 12px; padding: 0 9px; height: 30px; }
-  .workspace .file-actions { flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
-  .workspace .file-actions > button, .workspace-export > summary { height: 32px; padding: 5px 9px; font-size: 12px; }
+  .workspace .mode-switch button { font-size: 12px; padding: 0 8px; height: 28px; }
+  .workspace .file-actions { min-width: 0; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .workspace .file-actions > button, .workspace-export > summary { height: 30px; padding: 4px 8px; font-size: 12px; }
   .workspace .kpis { grid-column: 1/-1; justify-content: space-between; gap: 6px; overflow: visible; padding: 0; order: initial; }
   .workspace .kpi strong { font-size: 16px; }
   .workspace .kpi span { font-size: 11px; }
@@ -1416,6 +1416,9 @@ table.compare tr.is-current-term th.term { border-left: 3px solid var(--accent);
   .workspace-result-values small { font-size: 12px; }
   .workspace-section-label { display: block; }
   .workspace-section-label p { margin-top: 4px; }
+}
+@media (max-width: 480px) {
+  .workspace .field-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .workspace * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 
