@@ -295,6 +295,15 @@ describe('桌面核价台专业易用性 · 11 术语快切条、币种补全与
     expect(html).toContain('折合 50.00 USD/件');
     expect(html).toContain('折合 55.00 USD/件');
 
+    // 大额单价带千分位、微小单价（如紧固件/电子元件）保留 4 位小数
+    project.goods.quantity = '10';
+    project.goods.trade_value = { amount: '125000', currency: 'USD' };
+    expect(renderFormsRow(project, true)).toContain('折合 12,500.00 USD/件');
+
+    project.goods.quantity = '100000';
+    project.goods.trade_value = { amount: '350', currency: 'USD' };
+    expect(renderFormsRow(project, true)).toContain('折合 0.0035 USD/件');
+
     const quickHtml = renderQuickStart(project, 'demo', { dirty: false });
     expect(quickHtml).toContain('data-action="new-china-export"');
   });

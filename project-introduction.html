@@ -488,7 +488,7 @@
     </div>
 
     <div class="kpi-strip" aria-label="关键工程指标">
-      <div class="kpi-cell"><span>自动化回归覆盖</span><strong>181 / 6,400+</strong><small>测试文件 / 单元测试与交互闭环用例</small></div>
+      <div class="kpi-cell"><span>自动化回归覆盖</span><strong>181 / 6,404</strong><small>测试文件 / 单元测试与交互闭环用例</small></div>
       <div class="kpi-cell"><span>出口定价矩阵吞吐</span><strong>77.8 ms</strong><small>288 组极端参数 × 7 术语（2,016 方案）</small></div>
       <div class="kpi-cell"><span>首屏核心 JS 体积</span><strong>~375 KB</strong><small>在线 ESM 按需懒加载 PDF（gzip 缩减 ~85%）</small></div>
       <div class="kpi-cell"><span>核心精度原则</span><strong>decimal.js</strong><small>严守未知不补零 · 内外数据白名单隔离</small></div>
@@ -502,7 +502,7 @@
         <article class="card">
           <span class="step-number">01 / 建立交易或载入案例</span>
           <h3>双向起步与防误保护</h3>
-          <p>支持从空白录入、合成示例或 5 套外贸实战沙盘案例起步（覆盖集装箱 FOB vs FCA、CIP A 险 vs CIF C 险、DDP 税负陷阱、客户压价谈判、中国出口整柜 13% 退税核价）。录入区与右侧吸顶总表实时联动，支持 30 步 <code>Ctrl+Z / Ctrl+Y</code> 撤销重做。</p>
+          <p>支持从空白录入、合成示例或 5 套进出口业务案例起步（覆盖集装箱 FOB vs FCA、CIP A 险 vs CIF C 险、DDP 税负陷阱、客户压价谈判、中国出口整柜 13% 退税核价）。核心表单内置 11 术语一键快切、ISO 币种补全与隐含单价防呆，与右侧吸顶核价单实时联动，支持 30 步 <code>Ctrl+Z / Ctrl+Y</code> 撤销重做。</p>
         </article>
         <article class="card">
           <span class="step-number">02 / 核价、退税与深度推演</span>
@@ -584,6 +584,7 @@
             <li><strong>新增中国出口正向报价与装柜核价工作区</strong>：支持按件/按箱采购、20GP/40GP/40HQ 装载率与空运 <code>÷6000</code> 泡重、专票退税开关、目标毛利闭式一键反推 7 术语外币报价、一键安全同步至主工作台（兼容运输方式切换、<code>ACTUAL_QUOTES</code> 模式及国内/运保费用补建，支持 <code>Ctrl+Z</code> 撤销）及白名单中英文公开商务发盘文案。</li>
             <li><strong>全链路贯通「出口换汇成本」</strong>：以全精度 <code>decimal.js</code> 核算出口换汇成本与汇兑盈亏安全边际，贯通摘要卡、财务比率面板、内部摘要、内部 HTML 报告与内部 Excel 概览表；新增第 5 套中国出口整柜 CIF 含 13% 退税实战案例。</li>
             <li><strong>双栏实时核价驾驶舱与金融工程视觉升级</strong>：宽屏（<code>≥1201px</code>）重构为左栏录入 + 右栏吸顶可滚动财务总表与吸顶分段导航；深曜石遥测顶栏配几何徽标与实时状态指示灯，全站数值与表单统一等宽 <code>tabular-nums</code> 排版，消除 821–1200px 吸顶遮挡与短屏截断。</li>
+            <li><strong>零横向滚动响应式、四层视觉权重与财务单据级工作台重构</strong>：全站彻底消除横向滚动条（<code>overflow-x: auto/scroll</code> 清零并由契约测试锁定）；将案例库与历史记录下沉、首屏直达核心驾驶舱；去除荧光青与营销编号装饰，改用沉稳石板灰与财务收支明细单据排版并全局放大字号；新增 11 术语一键快切条、ISO 4217 常用币种自动补全、大额千分位/小额 4 位隐含单价防呆提示及顶部中国出口退税一键入口。</li>
           </ul>
         </article>
         <article class="release-item">

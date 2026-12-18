@@ -609,12 +609,15 @@ function focusKeyOf(element: Element): string | null {
   if (dataset.fx !== undefined && dataset.fxField !== undefined) {
     return `fx:${dataset.fx}:${dataset.fxField}`;
   }
+  if (dataset.action === 'switch-incoterm' && dataset.incoterm !== undefined && typeof (element as HTMLElement).closest === 'function' && (element as HTMLElement).closest('.incoterm-quick-bar') !== null) {
+    return `incoterm-chip:${dataset.incoterm}`;
+  }
   return null;
 }
 
 function restoreFocus(key: string | null): void {
   if (key === null) return;
-  const element = Array.from(document.querySelectorAll<HTMLElement>('[data-path],[data-item],[data-fx],[data-evidence-owner],[data-contract-cost],[data-logistics-kind],[data-sensitivity-field],[data-negotiation-field],[data-multisku-field],[data-variance-field],[data-insurance-field],[data-export-pricing-field],[data-customer-field],[data-bill-field],[data-pair-editor-field],[data-pair-copy-field],[data-pair-review-field],[data-quick-cost-field],[data-recent-field]')).find(
+  const element = Array.from(document.querySelectorAll<HTMLElement>('[data-path],[data-item],[data-fx],[data-evidence-owner],[data-contract-cost],[data-logistics-kind],[data-sensitivity-field],[data-negotiation-field],[data-multisku-field],[data-variance-field],[data-insurance-field],[data-export-pricing-field],[data-customer-field],[data-bill-field],[data-pair-editor-field],[data-pair-copy-field],[data-pair-review-field],[data-quick-cost-field],[data-recent-field],.incoterm-quick-bar [data-action="switch-incoterm"]')).find(
     (candidate) => focusKeyOf(candidate) === key,
   );
   element?.focus();
@@ -1446,7 +1449,7 @@ function loadCaseStudy(caseId: string): void {
   state.fileName = null;
   state.savedAt = null;
   state.dirty = true;
-  state.status = `已载入实战沙盘：${study.title}`;
+  state.status = `已载入业务案例：${study.title}`;
   state.statusLevel = 'info';
   expandedEvidenceSections.add('full-results');
   collapsedSections.delete('full-results');
@@ -2644,7 +2647,7 @@ function bind(): void {
           if(workflow.workspaceMode==='professional'){expandedEvidenceSections.add(section);collapsedSections.delete(section);}
           else{expandedEvidenceSections.delete(section);collapsedSections.add(section);}
         }
-        if(!saveWorkspaceMode(workflow.workspaceMode)){state.status='本次模式切换有效；浏览器存储不可用，刷新后会回到新手模式';state.statusLevel='warn';}
+        if(!saveWorkspaceMode(workflow.workspaceMode)){state.status='本次模式切换有效；浏览器存储不可用，刷新后会回到标准视图';state.statusLevel='warn';}
         render();break;
       case 'show-full-results': {
         mobileSettings.dismiss(false);

@@ -318,9 +318,10 @@ function impliedUnitPriceHint(amountRaw: unknown, qtyRaw: unknown, currency: str
     const qty = d(q);
     if (qty.lte(0)) return '';
     const unitVal = d(a).div(qty);
+    const scale = unitVal.gt(0) && unitVal.lt('0.01') ? 4 : 2;
     const cur = escapeHtml(currency.trim() || '');
     const u = escapeHtml(unit.trim() || '单位');
-    return `<span class="inline-unit-hint">折合 ${unitVal.toFixed(2)}${cur ? ` ${cur}` : ''}/${u}</span>`;
+    return `<span class="inline-unit-hint">折合 ${dec(unitVal, scale)}${cur ? ` ${cur}` : ''}/${u}</span>`;
   } catch {
     return '';
   }
