@@ -1,7 +1,7 @@
 import { COST_PRESETS } from '../data/cost-presets.js';
 import type { ProjectFile } from '../data/project-file.js';
 import type { BaseRef, CostItem } from '../domain/cost-item.js';
-import type { Numeric } from '../domain/decimal.js';
+import { d, type Numeric } from '../domain/decimal.js';
 import {
   CARRIAGE_MODES,
   CARRIAGE_MODE_LABELS,
@@ -297,8 +297,37 @@ function renderItemCard(item: CostItem, allItems: readonly CostItem[], enrichmen
   </div>`;
 }
 
+const CURRENCY_DATALIST_HTML = `<datalist id="currency-code-options">
+  <option value="USD">美元 · US Dollar</option>
+  <option value="CNY">人民币 · Chinese Yuan</option>
+  <option value="EUR">欧元 · Euro</option>
+  <option value="GBP">英镑 · British Pound</option>
+  <option value="JPY">日元 · Japanese Yen</option>
+  <option value="HKD">港元 · Hong Kong Dollar</option>
+  <option value="AUD">澳元 · Australian Dollar</option>
+  <option value="CAD">加元 · Canadian Dollar</option>
+  <option value="SGD">新加坡元 · Singapore Dollar</option>
+  <option value="CHF">瑞士法郎 · Swiss Franc</option>
+</datalist>`;
+
+function impliedUnitPriceHint(amountRaw: unknown, qtyRaw: unknown, currency: string, unit: string): string {
+  const a = String(amountRaw ?? '').trim();
+  const q = String(qtyRaw ?? '').trim();
+  if (!/^\d+(\.\d+)?$/.test(a) || !/^\d+(\.\d+)?$/.test(q)) return '';
+  try {
+    const qty = d(q);
+    if (qty.lte(0)) return '';
+    const unitVal = d(a).div(qty);
+    const cur = escapeHtml(currency.trim() || '');
+    const u = escapeHtml(unit.trim() || '单位');
+    return `<span class="inline-unit-hint">折合 ${unitVal.toFixed(2)}${cur ? ` ${cur}` : ''}/${u}</span>`;
+  } catch {
+    return '';
+  }
+}
+
 function renderAdditionalGoodsFields(project: ProjectFile): string { return `
-      <label class="field">核算币种<input type="text" value="${escapeHtml(project.base_currency)}" data-path="base_currency" /></label>
+      <label class="field">核算币种<input type="text" list="currency-code-options" value="${escapeHtml(project.base_currency)}" data-path="base_currency" /></label>
       <label class="field">出口日期<input type="text" value="${escapeHtml(project.export_date ?? '')}" data-path="export_date" placeholder="YYYY-MM-DD" /></label>
       <label class="field">商品编码（税率表键）<input type="text" list="hs-code-options" value="${escapeHtml(project.goods.tax_key ?? '')}" data-path="goods.tax_key" /></label>
 `; }
@@ -333,6 +362,9 @@ ${renderAdditionalQuoteFields(project)}
 
 export function renderFormsRow(project: ProjectFile, compact = false): string {
   const available = availableIncoterms(project.carriage_mode);
+  const goodsUnitHint = impliedUnitPriceHint(project.goods.trade_value.amount, project.goods.quantity, project.goods.trade_value.currency, project.goods.unit);
+  const costUnitHint = impliedUnitPriceHint(project.goods.seller_goods_cost.amount, project.goods.quantity, project.goods.seller_goods_cost.currency, project.goods.unit);
+  const quoteUnitHint = impliedUnitPriceHint(project.quote.amount, project.goods.quantity, project.quote.currency, project.goods.unit);
   const goodsBody = `
     <div class="field-grid">
       <label class="field wide">项目名称<input type="text" value="${escapeHtml(project.name)}" data-path="name" /></label>
@@ -342,18 +374,19 @@ export function renderFormsRow(project: ProjectFile, compact = false): string {
       ${compact?'':`<label class="field wide">商品名称<input type="text" value="${escapeHtml(project.goods.name)}" data-path="goods.name" /></label>`}
       <label class="field">数量<input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.goods.quantity))}" data-path="goods.quantity" /></label>
       <label class="field">单位<input type="text" value="${escapeHtml(project.goods.unit)}" data-path="goods.unit" /></label>
-      ${helpField(`<label class="field">${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? '货物净价（不含运保费）' : '成交货值'}<input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.goods.trade_value.amount))}" data-path="goods.trade_value.amount" /></label>`,'value','goods.trade_value.amount')}
-      <label class="field">货值币种<input type="text" value="${escapeHtml(project.goods.trade_value.currency)}" data-path="goods.trade_value.currency" /></label>
+      ${helpField(`<label class="field"><span class="field-label-row"><span>${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? '货物净价（不含运保费）' : '成交货值'}</span>${goodsUnitHint}</span><input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.goods.trade_value.amount))}" data-path="goods.trade_value.amount" /></label>`,'value','goods.trade_value.amount')}
+      <label class="field">货值币种<input type="text" list="currency-code-options" value="${escapeHtml(project.goods.trade_value.currency)}" data-path="goods.trade_value.currency" /></label>
       ${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? `<label class="field">货值录入口径<select data-path="goods.trade_value_basis">
         <option value="UNCONFIRMED"${project.goods.trade_value_basis === undefined || project.goods.trade_value_basis === 'UNCONFIRMED' ? ' selected' : ''}>尚未确认</option>
         <option value="NET"${project.goods.trade_value_basis === 'NET' ? ' selected' : ''}>已确认净价不含运保费</option>
         <option value="INCLUDES_FREIGHT_INSURANCE"${project.goods.trade_value_basis === 'INCLUDES_FREIGHT_INSURANCE' ? ' selected' : ''}>整价含运保费（须先拆分）</option>
       </select></label>` : ''}
-      <label class="field">${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? '卖方采购成本（未知可留空）' : '卖方采购含税成本'}<input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.goods.seller_goods_cost.amount))}" data-path="goods.seller_goods_cost.amount" /></label>
-      <label class="field">成本币种<input type="text" value="${escapeHtml(project.goods.seller_goods_cost.currency)}" data-path="goods.seller_goods_cost.currency" /></label>
+      <label class="field"><span class="field-label-row"><span>${project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? '卖方采购成本（未知可留空）' : '卖方采购含税成本'}</span>${costUnitHint}</span><input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.goods.seller_goods_cost.amount))}" data-path="goods.seller_goods_cost.amount" /></label>
+      <label class="field">成本币种<input type="text" list="currency-code-options" value="${escapeHtml(project.goods.seller_goods_cost.currency)}" data-path="goods.seller_goods_cost.currency" /></label>
 
     ${compact?'':renderAdditionalGoodsFields(project)}
     </div>
+    ${CURRENCY_DATALIST_HTML}
     ${
       (project.tax_profile.import.hsTable?.entries.length ?? 0) > 0
         ? `<datalist id="hs-code-options">${(project.tax_profile.import.hsTable?.entries ?? [])
@@ -362,10 +395,19 @@ export function renderFormsRow(project: ProjectFile, compact = false): string {
         : ''
     }`;
 
+  const incotermQuickBar = `<div class="incoterm-quick-bar" role="group" aria-label="快速切换贸易术语">
+    ${INCOTERMS.map((incoterm) => {
+      const ok = isIncotermAvailable(project.carriage_mode, incoterm);
+      const active = incoterm === project.incoterm;
+      return `<button type="button" class="incoterm-chip${active ? ' is-active' : ''}" data-action="switch-incoterm" data-incoterm="${incoterm}" aria-pressed="${active}"${ok ? '' : ' disabled title="不适用当前运输方式"'}>${incoterm}</button>`;
+    }).join('')}
+  </div>`;
+
   const quoteBody = `
+    ${incotermQuickBar}
     <div class="field-grid">
-      ${project.anchor.kind === 'ACTUAL_QUOTES' ? '' : `${helpField(`<label class="field">报价金额<input type="text" inputmode="decimal" class="num" value="${escapeHtml(project.quote.amount)}" data-path="quote.amount" /></label>`,'value','quote.amount')}
-      <label class="field">报价币种<input type="text" value="${escapeHtml(project.quote.currency)}" data-path="quote.currency" /></label>
+      ${project.anchor.kind === 'ACTUAL_QUOTES' ? '' : `${helpField(`<label class="field"><span class="field-label-row"><span>报价金额</span>${quoteUnitHint}</span><input type="text" inputmode="decimal" class="num" value="${escapeHtml(project.quote.amount)}" data-path="quote.amount" /></label>`,'value','quote.amount')}
+      <label class="field">报价币种<input type="text" list="currency-code-options" value="${escapeHtml(project.quote.currency)}" data-path="quote.currency" /></label>
       ${compact?'':renderQuoteRateFields(project)}
 
 `}
@@ -384,7 +426,7 @@ export function renderFormsRow(project: ProjectFile, compact = false): string {
       ${
         project.anchor.kind === 'FIXED_MARKET_PRICE'
           ? `<label class="field">买方总支付<input type="text" inputmode="decimal" class="num" value="${escapeHtml(String(project.anchor.buyer_total))}" data-path="anchor.buyer_total" /></label>
-             <label class="field">该金额币种<input type="text" value="${escapeHtml(project.anchor.currency)}" data-path="anchor.currency" /></label>`
+             <label class="field">该金额币种<input type="text" list="currency-code-options" value="${escapeHtml(project.anchor.currency)}" data-path="anchor.currency" /></label>`
           : ''
       }
       ${
@@ -397,8 +439,8 @@ export function renderFormsRow(project: ProjectFile, compact = false): string {
 
     ${compact?'':renderAdditionalQuoteFields(project)}
     </div>
-    <p class="hint block">固定报价会在各术语间沿用同一报价；固定利润率只对比反推报价，不改写当前录入报价。${compact?'更多比较基准请用专业模式。':''}当前运输方式（${CARRIAGE_MODE_LABELS[project.carriage_mode]}）下可用术语：${available.join(' / ')}</p>
-    ${compact?'<button data-action="show-quick-costs">快捷修改主要运费与保险费 →</button>':''}`;
+    <p class="hint block">固定报价在各术语间沿用同一报价；固定利润率仅用于反推对比，不改写当前录入报价。${compact?'更多比较基准可切换「专业全量」。':''}当前运输方式（${CARRIAGE_MODE_LABELS[project.carriage_mode]}）可用：${available.join(' / ')}</p>
+    ${compact?'<div class="panel-actions"><button type="button" data-action="show-quick-costs">快捷调整主运费与保费</button></div>':''}`;
 
   return `
   ${!compact && project.tax_profile.import.calculationMode === 'CN_GENERAL_TRADE' ? `<section class="panel"><div class="panel-body"><h3 class="panel-heading">中国进口录入提示</h3>

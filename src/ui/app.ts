@@ -1512,7 +1512,7 @@ function renderApp(): void {
   const markup = `
     <div class="workspace" data-workspace-mode="${workflow.workspaceMode}" data-calculation-pending="${workflow.pendingCalculation}">
     <header class="app-bar">
-      <div class="brand"><svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4" stroke="#5eead4" stroke-width="1.6"/><path d="M6.5 9.5H17.5M6.5 14.5H13.5M12 9.5V17.5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="16.8" cy="15.8" r="1.7" fill="#5eead4"/></svg><div>国际贸易成本<span class="sub">COCUDTT · LOCAL ENGINE</span></div></div>
+      <div class="brand"><svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="3" stroke="#c8a55a" stroke-width="1.6"/><path d="M6.5 9.5H17.5M6.5 14.5H13.5M12 9.5V17.5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><rect x="15.4" y="14.4" width="2.8" height="2.8" rx="0.6" fill="#c8a55a"/></svg><div>国际贸易成本核价系统<span class="sub">COCUDTT · LOCAL DESK</span></div></div>
       ${renderModeSwitch(workflow.workspaceMode)}
       <div class="file-actions workspace-file-actions">
         <button type="button" class="undo-redo-btn" data-action="undo-edit" title="撤销上一步修改 (Ctrl+Z)"${midTermPanels.history.canUndo() ? '' : ' disabled'}>撤销</button>
@@ -1530,12 +1530,9 @@ function renderApp(): void {
       ${renderCalculationStatus(workspace)}
     </header>
     <main class="layout">
-      <div class="workspace-file-state"><span class="${saveState.className}" role="status" aria-live="polite">${escapeHtml(saveState.text)}</span><span>仅供学习与内部测算。数据仅在本机浏览器；清除存储会丢失草稿，请另存项目 JSON（Ctrl+S）。</span></div>
+      <div class="workspace-file-state"><span class="${saveState.className}" role="status" aria-live="polite">${escapeHtml(saveState.text)}</span><span class="workspace-shortcuts">本地运行 · Ctrl+S 保存 · Ctrl+O 打开 · Ctrl+Z 撤销</span></div>
       ${renderQuickStart(state.project,workflow.workspaceNote,{dirty:state.dirty,pendingReplace:uiPrompt.pendingReplace})}
-      ${onboarding.entry()}
       ${renderWorkspaceNav(workspace)}
-      ${renderCaseLibraryPanel(state.dirty, uiPrompt.pendingCaseId)}
-      ${renderRecentProjects(recentProjects,expandedEvidenceSections.has('recent-projects'))}
       <div class="workspace-cockpit">
         <div class="cockpit-inputs">
           ${renderFormsRow(state.project,workflow.workspaceMode==='beginner')}
@@ -1577,7 +1574,10 @@ function renderApp(): void {
       ${renderContainerCostPairPanel(containerPair)}
       ${renderCustomerQuotePanel(currentProject(), workflow.customerFields, workflow.customerReviewed, workflow.customerPreview, workflow.customerError, workflow.customerPdfBusy,workflow.customerSummaryBusy,workflow.customerView)}
       </div></details>
-      <details class="panel" data-evidence-section="workspace-help"${workflow.workspaceMode==='professional'&&!collapsedSections.has('workspace-help')?' open':''}><summary><span class="panel-title">帮助、示例与文件模板</span><span class="hint">适用范围、假设说明及恢复检查</span></summary><div class="panel-body">
+      ${renderCaseLibraryPanel(state.dirty, uiPrompt.pendingCaseId)}
+      ${renderRecentProjects(recentProjects,expandedEvidenceSections.has('recent-projects'))}
+      <details class="panel" data-evidence-section="workspace-help"${workflow.workspaceMode==='professional'&&!collapsedSections.has('workspace-help')?' open':''}><summary><span class="panel-title">帮助、示例与文件模板</span><span class="hint">适用范围、操作引导、假设说明及恢复检查</span></summary><div class="panel-body">
+      ${onboarding.entry()}
       <aside class="responsibility-notice" aria-label="责任声明">本工具仅供学习与内部测算参考，不构成法律或专业贸易建议。实际合同请以 Incoterms® 官方文本及当地法规为准。</aside>
       <details class="panel" data-evidence-section="project-introduction">
         <summary><span class="panel-title">项目说明 · 适用范围与使用方法</span></summary>
@@ -2104,9 +2104,10 @@ function bind(): void {
       }
       case 'prepare-replace': {
         const mode = target.dataset.replaceMode as ReplaceMode | undefined;
-        if (mode === 'sample' || mode === 'china-sample' || mode === 'china-blank') {
+        if (mode === 'sample' || mode === 'china-sample' || mode === 'china-blank' || mode === 'china-export') {
           if (!state.dirty) {
-            newProject(mode);
+            if (mode === 'china-export') loadCaseStudy('cn-export-cif-rebate');
+            else newProject(mode);
           } else {
             uiPrompt.pendingReplace = mode;
             render();
@@ -2122,6 +2123,7 @@ function bind(): void {
       case 'switch-incoterm': {
         const term = target.dataset.incoterm as Incoterm | undefined;
         if (term === undefined || !INCOTERMS.includes(term) || !isIncotermAvailable(state.project.carriage_mode, term)) break;
+        const fromQuickBar = typeof target.closest === 'function' && target.closest('.incoterm-quick-bar') !== null;
         if (state.project.incoterm !== term) {
           state.project.incoterm = term;
           commit();
@@ -2129,8 +2131,10 @@ function bind(): void {
           state.statusLevel = 'info';
           render();
         }
-        const summaryHeading = document.querySelector<HTMLElement>('[aria-labelledby="workspace-result-title"]');
-        if (summaryHeading) summaryHeading.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (!fromQuickBar) {
+          const summaryHeading = document.querySelector<HTMLElement>('[aria-labelledby="workspace-result-title"]');
+          if (summaryHeading) summaryHeading.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }
         break;
       }
       case 'quick-cost-pick': {
@@ -2918,6 +2922,9 @@ function bind(): void {
         break;
       case 'new-china-blank':
         newProject('china-blank');
+        break;
+      case 'new-china-export':
+        loadCaseStudy('cn-export-cif-rebate');
         break;
       default:
         break;

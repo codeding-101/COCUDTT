@@ -17,6 +17,7 @@ import {
 import { QuickCostsController } from '../src/ui/quick-costs';
 import { inputReviews, renderInputReview } from '../src/ui/input-review';
 import { renderOutputColumn } from '../src/ui/views-output';
+import { renderFormsRow } from '../src/ui/views-input';
 import { makeCostItem } from './helpers/factory';
 
 describe('易用性增强 · 输入清理建议、错误定位与防误操作', () => {
@@ -273,4 +274,28 @@ describe('易用性增强 · app.ts 真实交互闭环', () => {
     expect(html).toContain('保存已暂停');
     expect(html).toContain('汇率行尚未填写完整');
   }, 15_000);
+});
+
+describe('桌面核价台专业易用性 · 11 术语快切条、币种补全与隐含单价防呆', () => {
+  it('核心表单内置 11 术语快切条（按运输方式禁海运专用术语）、ISO 币种补全与隐含单价提示', () => {
+    const project = sampleProjectFile();
+    project.carriage_mode = 'AIR';
+    project.incoterm = 'CIP';
+    project.goods.quantity = '2000';
+    project.goods.unit = '件';
+    project.goods.trade_value = { amount: '100000', currency: 'USD' };
+    project.quote = { ...project.quote, amount: '110000', currency: 'USD' };
+
+    const html = renderFormsRow(project, true);
+    expect(html).toContain('class="incoterm-quick-bar"');
+    expect(html).toContain('data-action="switch-incoterm" data-incoterm="CIP" aria-pressed="true"');
+    expect(html).toMatch(/data-incoterm="FOB" aria-pressed="false" disabled/);
+    expect(html).toContain('id="currency-code-options"');
+    expect(html).toContain('list="currency-code-options"');
+    expect(html).toContain('折合 50.00 USD/件');
+    expect(html).toContain('折合 55.00 USD/件');
+
+    const quickHtml = renderQuickStart(project, 'demo', { dirty: false });
+    expect(quickHtml).toContain('data-action="new-china-export"');
+  });
 });

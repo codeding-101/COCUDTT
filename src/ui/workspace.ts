@@ -141,12 +141,13 @@ export function workspaceIssues(project: ProjectFile, fxRows: readonly FxRow[]):
   return issues;
 }
 
-export type ReplaceMode = 'sample' | 'china-sample' | 'china-blank';
+export type ReplaceMode = 'sample' | 'china-sample' | 'china-blank' | 'china-export';
 
 const REPLACE_MODE_LABELS: Record<ReplaceMode, { title: string; action: string }> = {
-  'china-blank': { title: '中国进口 · 开始录入', action: 'new-china-blank' },
-  'china-sample': { title: '中国进口 · 合成示例', action: 'new-china-import' },
-  sample: { title: 'CIF · 运保演示', action: 'new' },
+  'china-blank': { title: '新建中国进口', action: 'new-china-blank' },
+  'china-sample': { title: '中国进口示例', action: 'new-china-import' },
+  'china-export': { title: '中国出口退税示例', action: 'new-china-export' },
+  sample: { title: '通用运保演示', action: 'new' },
 };
 
 export interface QuickStartOptions {
@@ -155,7 +156,7 @@ export interface QuickStartOptions {
 }
 
 export function renderModeSwitch(mode: WorkspaceMode): string {
-  return `<div class="mode-switch" role="group" aria-label="界面模式"><button data-action="mode-beginner" aria-pressed="${mode==='beginner'}">新手模式</button><button data-action="mode-professional" aria-pressed="${mode==='professional'}">专业模式</button></div>`;
+  return `<div class="mode-switch" role="group" aria-label="界面模式"><button data-action="mode-beginner" aria-pressed="${mode==='beginner'}">标准视图</button><button data-action="mode-professional" aria-pressed="${mode==='professional'}">专业全量</button></div>`;
 }
 export function renderQuickStart(project: ProjectFile, note: string, options: QuickStartOptions = {}): string {
   const dirty = options.dirty === true;
@@ -166,12 +167,20 @@ export function renderQuickStart(project: ProjectFile, note: string, options: Qu
       ? `<button type="button" data-action="prepare-replace" data-replace-mode="${mode}">${meta.title}</button>`
       : `<button type="button" data-action="${meta.action}">${meta.title}</button>`;
   };
-  return `<section class="quick-start" aria-labelledby="quick-start-title"><div class="workspace-heading"><div><p class="eyebrow">TRADE COST WORKSPACE</p><h1 id="quick-start-title">交易成本测算</h1><p>${h(note)}</p></div><span class="workspace-scope">${h(project.incoterm)} · ${project.tax_profile.import.calculationMode==='CN_GENERAL_TRADE'?'中国一般贸易进口':'通用成本口径'}</span></div>
-    <div class="start-options">${startButton('china-blank')}${startButton('china-sample')}${startButton('sample')}</div>
+  return `<section class="quick-start" aria-labelledby="quick-start-title">
+    <div class="quick-start-bar">
+      <div class="quick-start-meta">
+        <h1 id="quick-start-title">${h(project.name || '未命名交易项目')}</h1>
+        <span class="workspace-scope">${h(project.incoterm)} · ${project.tax_profile.import.calculationMode==='CN_GENERAL_TRADE'?'中国一般贸易进口':'通用 / 中国出口口径'}</span>
+        <span class="quick-start-note">${h(note)}</span>
+      </div>
+      <div class="start-options">
+        ${startButton('china-blank')}${startButton('china-sample')}${startButton('china-export')}${startButton('sample')}
+        <button type="button" class="template-guide-link" data-action="show-project-templates">模板与口径</button>
+      </div>
+    </div>
     ${pending ? `<div class="replace-confirm" role="alert"><p><strong>确认替换当前交易？</strong>当前交易有未保存改动，载入「${REPLACE_MODE_LABELS[pending].title}」会替换当前工作区内容。</p><div class="panel-actions"><button type="button" class="primary small" data-action="save">先保存项目</button><button type="button" class="danger small" data-action="${REPLACE_MODE_LABELS[pending].action}">确认替换</button><button type="button" class="small" data-action="cancel-replace">取消</button></div></div>` : ''}
-    <p class="workspace-footnote">载入会替换当前交易，请先保存。示例使用虚构假设；录入报价与货物净价是两个不同金额，含运保费整价请先拆分。</p>
-    <button class="template-guide-link" data-action="show-project-templates">查看全部模板、预设与录入要求 →</button>
-    <ol class="workspace-steps"><li><span>01</span> 填交易与商品</li><li><span>02</span> 选报价与方案</li><li><span>03</span> 看结果、核对依据</li></ol></section>`;
+  </section>`;
 }
 
 export function renderWorkspaceNav(state: WorkspaceResult): string {
@@ -179,18 +188,26 @@ export function renderWorkspaceNav(state: WorkspaceResult): string {
   const issueCount = state.issues.length;
   const checkCount = state.result?.decision.issues.length ?? 0;
   return `<nav class="workspace-nav" aria-label="工作区快捷导航">
-    <button type="button" data-action="jump-section" data-jump-target="forms">交易与报价</button>
-    <button type="button" data-action="jump-section" data-jump-target="quick-costs">快捷运保</button>
-    <button type="button" data-action="jump-section" data-jump-target="summary">测算摘要${blocked ? `<span class="nav-badge is-warn">${issueCount ? `${issueCount}项待修` : '待修正'}</span>` : checkCount ? `<span class="nav-badge">${checkCount}待核</span>` : ''}</button>
-    <button type="button" data-action="jump-section" data-jump-target="compare">11术语对比</button>
-    <button type="button" data-action="jump-section" data-jump-target="export-pricing">出口核价</button>
-    <button type="button" data-action="jump-section" data-jump-target="negotiation">谈判底牌</button>
-    <button type="button" data-action="jump-section" data-jump-target="multi-sku">多品目分摊</button>
-    <button type="button" data-action="jump-section" data-jump-target="variance">实付对账</button>
-    <button type="button" data-action="jump-section" data-jump-target="insurance">保费核对</button>
-    <button type="button" data-action="jump-section" data-jump-target="case-library">实战案例</button>
-    <button type="button" data-action="jump-section" data-jump-target="advanced">高级设置<span class="nav-badge">${state.project.items.length}项</span></button>
-    <button type="button" data-action="jump-section" data-jump-target="handoff">业务与导出</button>
+    <div class="nav-group">
+      <button type="button" data-action="jump-section" data-jump-target="forms">交易与报价</button>
+      <button type="button" data-action="jump-section" data-jump-target="summary">核价单${blocked ? `<span class="nav-badge is-warn">${issueCount ? `${issueCount}项待修` : '待修'}</span>` : checkCount ? `<span class="nav-badge">${checkCount}待核</span>` : ''}</button>
+      <button type="button" data-action="jump-section" data-jump-target="quick-costs">快捷运保</button>
+      <button type="button" data-action="jump-section" data-jump-target="compare">11术语对比</button>
+    </div>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <div class="nav-group">
+      <button type="button" data-action="jump-section" data-jump-target="export-pricing">出口核价</button>
+      <button type="button" data-action="jump-section" data-jump-target="negotiation">谈判底牌</button>
+      <button type="button" data-action="jump-section" data-jump-target="multi-sku">多品目分摊</button>
+      <button type="button" data-action="jump-section" data-jump-target="variance">实付对账</button>
+      <button type="button" data-action="jump-section" data-jump-target="insurance">保费核对</button>
+    </div>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <div class="nav-group">
+      <button type="button" data-action="jump-section" data-jump-target="advanced">高级设置<span class="nav-badge">${state.project.items.length}项</span></button>
+      <button type="button" data-action="jump-section" data-jump-target="handoff">业务与导出</button>
+      <button type="button" data-action="jump-section" data-jump-target="case-library">案例库</button>
+    </div>
   </nav>`;
 }
 
@@ -273,12 +290,22 @@ export function renderWorkspaceSummary(state: WorkspaceResult): string {
     <p class="engine-failure">${h(state.error??'暂无可显示的结果')}</p><button data-action="show-full-results">查看完整错误说明与修正入口</button></section>`;
   const metrics = computeTradeMetrics(r, state.project.goods.quantity, state.project.goods.unit);
   const unitSuffix = metrics.unit ? `/${h(metrics.unit)}` : '/单位';
-  return `<section class="workspace-summary" aria-labelledby="workspace-result-title">${pendingBar}<div class="workspace-heading"><div><p class="eyebrow">CURRENT CALCULATION</p><h2 id="workspace-result-title">${h(r.incoterm)} · 当前录入报价的测算</h2></div><span class="workspace-currency">核算币种 ${h(r.base_currency)}</span></div>
-    <div class="workspace-result-values"><div><span>卖方利润</span><strong>${r.seller.margin===null?'无法评估':dec(r.seller.margin)}</strong><small>${r.seller.margin===null?'采购成本未知，买方测算可继续':`${metrics.gross_margin_rate!==null?`毛利率 ${ratePct(metrics.gross_margin_rate)} · `:''}${r.rebate.applicable===false?'未计境外税务':'含中国出口退税测算'}`}</small></div><div><span>买方总支付</span><strong>${dec(r.buyer.landed_cost_with_tax)}</strong><small>不含可抵扣增值税 ${dec(r.buyer.landed_cost_ex_deductible)}${metrics.unit_buyer_landed_with_tax!==null?` · 单位落地 ${dec(metrics.unit_buyer_landed_with_tax)}${unitSuffix}`:''}</small></div></div>
-    <div class="profit-strip"><span>报价收入 <b>${dec(r.seller.revenue)}</b></span><span>− 承担费用 <b>${dec(r.seller.cost_total)}</b></span><span>− 采购成本 <b>${r.seller.goods_cost===null?'未知':dec(r.seller.goods_cost)}</b></span><span>+ 出口退税 <b>${r.rebate.applicable===false?'不适用':dec(r.seller.rebate_total)}</b></span>${r.seller.rebate_lag_cost.isZero()?'':`<span>− 退税资金占用 <b>${dec(r.seller.rebate_lag_cost)}</b></span>`}</div>
+  const marginNeg = r.seller.margin !== null && r.seller.margin.lt(0);
+  const statusTag = r.decision.ready
+    ? '<span class="ledger-status is-ready">程序检查通过</span>'
+    : `<span class="ledger-status is-ref">参考测算 · ${r.decision.issues.length}项待核</span>`;
+  return `<section class="workspace-summary" aria-labelledby="workspace-result-title">${pendingBar}<div class="workspace-heading"><div><h2 id="workspace-result-title">${h(r.incoterm)} 核价单</h2></div><div class="workspace-heading-meta">${statusTag}<span class="workspace-currency">${h(r.base_currency)}</span></div></div>
+    <div class="workspace-result-values"><div class="${marginNeg?'is-loss':'is-profit'}"><span>卖方净利（${r.rebate.applicable===false?'未计境外税':'含出口退税'}）</span><strong>${r.seller.margin===null?'无法评估':dec(r.seller.margin)}</strong><small>${r.seller.margin===null?'采购成本未知，买方测算可继续':`${metrics.gross_margin_rate!==null?`毛利率 ${ratePct(metrics.gross_margin_rate)}`:''}${metrics.markup_rate!==null?` · 加成率 ${ratePct(metrics.markup_rate)}`:''}`}</small></div><div><span>买方含税落地总成本</span><strong>${dec(r.buyer.landed_cost_with_tax)}</strong><small>抵扣后 ${dec(r.buyer.landed_cost_ex_deductible)}${metrics.unit_buyer_landed_with_tax!==null?` · 单价 ${dec(metrics.unit_buyer_landed_with_tax)}${unitSuffix}`:''}</small></div></div>
+    <dl class="profit-strip ledger-breakdown">
+      <div><dt>合同报价收入</dt><dd>${dec(r.seller.revenue)}</dd></div>
+      <div><dt>减：卖方承担费用</dt><dd>− ${dec(r.seller.cost_total)}</dd></div>
+      <div><dt>减：商品采购成本</dt><dd>${r.seller.goods_cost===null?'未知':`− ${dec(r.seller.goods_cost)}`}</dd></div>
+      <div><dt>加：中国出口退税</dt><dd>${r.rebate.applicable===false?'不适用':`+ ${dec(r.seller.rebate_total)}`}</dd></div>
+      ${r.seller.rebate_lag_cost.isZero()?'':`<div><dt>减：退税资金占用</dt><dd>− ${dec(r.seller.rebate_lag_cost)}</dd></div>`}
+    </dl>
     <div class="metrics-strip"><span>单位落地（含税） <b>${metrics.unit_buyer_landed_with_tax===null?'—':`${dec(metrics.unit_buyer_landed_with_tax)}${unitSuffix}`}</b></span><span>单位落地（抵扣后） <b>${metrics.unit_buyer_landed_ex_deductible===null?'—':`${dec(metrics.unit_buyer_landed_ex_deductible)}${unitSuffix}`}</b></span><span>综合进口税负率 <b>${ratePct(metrics.effective_import_tax_rate)}</b></span>${metrics.export_fx_cost!==null&&metrics.export_fx_currency!==null?`<span>出口换汇成本 <b>${metrics.export_fx_cost.toFixed(4)} ${h(r.base_currency)}/${h(metrics.export_fx_currency)}</b></span>`:metrics.breakeven_quote_ex_rebate!==null?`<span>保本报价（不含退税） <b>${dec(metrics.breakeven_quote_ex_rebate)}</b></span>`:''}</div>
     ${renderCostStructureBar(r)}
-    <p class="workspace-result-note">${r.decision.ready?'通过当前程序检查，仍需按合同与实际业务核实。':`参考测算：还有 ${r.decision.issues.length} 项待核对；金额可查看，不代表已通过业务核验。`}${state.project.anchor.kind==='FIXED_MARGIN_RATE'||state.project.anchor.kind==='FIXED_MARKET_PRICE'?' 当前卡片使用录入报价；目标基准的反推结果请查看完整方案对比。':''}</p><div class="panel-actions"><button type="button" data-action="copy-internal-summary">复制内部测算摘要</button><button data-action="show-calculation-learning">读懂本次计算 →</button><button data-action="show-full-results">查看完整计算过程与方案对比 →</button></div></section>`;
+    <p class="workspace-result-note">${r.decision.ready?'通过当前程序检查，仍需按合同与实际单据复核。':`当前尚有 ${r.decision.issues.length} 项依据待核对；金额可供内部测算参考。`}${state.project.anchor.kind==='FIXED_MARGIN_RATE'||state.project.anchor.kind==='FIXED_MARKET_PRICE'?' 本核价单按当前录入报价计算；目标基准的反推结果请查看完整方案对比。':''}</p><div class="panel-actions"><button type="button" data-action="copy-internal-summary">复制内部摘要</button><button type="button" data-action="show-calculation-learning">计算公式与依据</button><button type="button" data-action="show-full-results">展开完整明细与对比</button></div></section>`;
 }
 
 /** Open every containing disclosure so a repair never focuses an invisible control. */
